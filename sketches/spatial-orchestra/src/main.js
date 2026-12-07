@@ -26,6 +26,7 @@ function start() {
     size: 1, rotation: .4, proximity: 0, motion: 0 };
   let serial = 0;
   let selected = null;
+  let lastInstrument = 'keys';
   let hovered = null;
   let dragging = null;
   let mode = 'ambient';
@@ -81,6 +82,7 @@ function start() {
   }
 
   function reset() {
+    lastInstrument = 'keys';
     playbackPosition = null;
     setTool('arrange');
     handInput.reset();
@@ -133,8 +135,11 @@ function start() {
       }
     }
     setTool('arrange');
-    select(create(type, ...position));
+    const object = create(type, ...position);
+    lastInstrument = type;
+    select(object);
     ui.count(objects.length);
+    return object;
   }
 
   const ui = bindUI({
@@ -212,6 +217,18 @@ function start() {
 
   const actions = {
     tool: () => tool,
+    hasObject: object => objects.includes(object),
+    selection: () => selected,
+    edit(kind, target) {
+      if (kind === 'add') {
+        const object = add(selected?.type ?? lastInstrument);
+        return object ? `${object.instrument.name} added · Relax your fingers` : 'Instrument limit reached.';
+      }
+      if (!target || target !== selected) return 'Select an instrument before deleting.';
+      const name = target.instrument.name;
+      remove(target);
+      return `${name} removed · Relax your fingers`;
+    },
     togglePlayback,
     clap(strength) {
       stage.clap(strength);

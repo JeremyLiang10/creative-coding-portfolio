@@ -49,18 +49,28 @@ function handScene(t, pickTarget) {
   globalThis.document = { elementFromPoint: () => canvas };
   t.after(() => { delete globalThis.document; });
   let locked = false;
-  const orbits = [], zooms = [], toggles = [], claps = [];
+  const orbits = [], zooms = [], toggles = [], claps = [], edits = [];
+  let selected = null;
+  let objectPresent = true;
   const stage = { camera, canvas, lockView: value => { locked = value; },
     orbit: (x, y) => orbits.push({ x, y }), zoom: delta => zooms.push(delta) };
   const picker = { ...createScenePicker(camera, []), pick: x => pickTarget ? pickTarget(x, object) : object };
   const actions = {
-    mouseBusy: () => false, tool: () => 'arrange', select() {}, drag() {}, changed() {}, hover() {},
+    mouseBusy: () => false, tool: () => 'arrange', select(value) { selected = value; }, drag() {}, changed() {}, hover() {},
+    hasObject: () => objectPresent,
+    selection: () => selected,
+    edit(kind, target) { edits.push({ kind, target }); return 'Edited'; },
     togglePlayback() { toggles.push(true); return 'Playback toggled'; },
     clap: strength => claps.push(strength),
     play: () => assert.fail('Arrange should not trigger a note'),
   };
   let cursor;
-  const control = bindHandInput(stage, actions, picker, { cursor: (position, phase, marker) => { cursor = { position, phase, marker }; }, state() {} });
+  let detections = [];
+  const control = bindHandInput(stage, actions, picker, {
+    cursor: (position, phase, marker) => { cursor = { position, phase, marker }; },
+    detections: hands => { detections = hands.map(hand => hand.id); },
+    state() {},
+  });
   let now = 0;
   function sendFrame(multiHandLandmarks, interval = 40) {
     control.read({ multiHandLandmarks }, now, 1);
@@ -71,8 +81,8 @@ function handScene(t, pickTarget) {
     for (const point of points) point.y -= lift;
     sendFrame([points], interval);
   }
-  return { object, control, send, sendFrame, orbits, zooms, toggles, claps,
-    get cursor() { return cursor; }, get locked() { return locked; }, get now() { return now; } };
+  return { object, control, send, sendFrame, orbits, zooms, toggles, claps, edits, removeObject: () => { objectPresent = false; },
+    get cursor() { return cursor; }, get detections() { return detections; }, get locked() { return locked; }, get now() { return now; } };
 }
 
 function handAt(x, pinching, lift = 0) {
@@ -98,6 +108,8 @@ test('moving the hand away pulls the object closer and moving it nearer sends th
 
   const placed = object.position.clone();
   send(.19, false);
+  assert.equal(control.held, object);
+  send(.19, false);
   assert.equal(control.held, null);
   assert.equal(scene.locked, false);
   send(.10, false);
@@ -120,6 +132,27 @@ test('small push and pull movements still work at a slow camera cadence', t => {
   assert(object.position.z > .25);
   for (let i = 0; i < 6; i++) send(.1664, true, .5, .2, slow);
   assert(object.position.z < -.25);
+});
+
+test('a dropped hand frame and one false open reading do not flash or drop a held object', t => {
+  const scene = handScene(t);
+  const { control, object, send, sendFrame } = scene;
+  send(.16, false);
+  send(.16, true);
+  const tracked = scene.detections;
+  const before = object.position.clone();
+  sendFrame([]);
+  assert.deepEqual(scene.detections, tracked);
+  assert.equal(scene.cursor.phase, 'held');
+  send(.16, false, .68);
+  assert.equal(control.held, object);
+  assert.equal(scene.cursor.phase, 'held');
+  assert(object.position.equals(before));
+  send(.16, true);
+  assert.equal(control.held, object);
+  control.frame(scene.now + LOST_AFTER + 1);
+  assert.equal(control.held, null);
+  assert.deepEqual(scene.detections, []);
 });
 
 test('hitting the height ceiling does not block moving closer or farther', t => {
@@ -169,6 +202,40 @@ test('opening the hand cancels the previous aim before pointing at another objec
   assert.equal(control.held, neighbor);
 });
 
+test('a brief ray miss before curling does not lose the highlighted instrument', t => {
+  let visible = true;
+  const scene = handScene(t, (x, object) => visible && Math.abs(x - 400) < 2 ? object : null);
+  const { object, control, send } = scene;
+  send(.16, false);
+  visible = false;
+  send(.16, false, .47);
+  assert.equal(scene.cursor.phase, 'aim');
+  assert.equal(scene.cursor.position.x, 400);
+  send(.16, false, .44, .65);
+  send(.16, false, .42, .39);
+  assert.equal(control.held, null);
+  send(.16, false, .41, .39);
+  assert.equal(control.held, object);
+  assert.deepEqual(object.position.toArray(), [0, 2, 0]);
+});
+
+test('expired and deleted aims cannot start a grab', async t => {
+  for (const cause of ['expired', 'deleted']) {
+    await t.test(cause, t => {
+      let visible = true;
+      const scene = handScene(t, (x, object) => visible ? object : null);
+      const { control, send } = scene;
+      send(.16, false);
+      visible = false;
+      if (cause === 'deleted') scene.removeObject();
+      else for (let i = 0; i < 5; i++) send(.16, false);
+      send(.16, true);
+      assert.equal(control.held, null);
+      assert.equal(scene.cursor.phase, 'point');
+    });
+  }
+});
+
 test('the second tracked hand can grab and both hands can move, scale and turn the instrument', t => {
   const scene = handScene(t, (x, object) => Math.abs(x - 400) < 18 ? object : null);
   const { object, control, sendFrame, orbits } = scene;
@@ -183,6 +250,7 @@ test('the second tracked hand can grab and both hands can move, scale and turn t
   assert(Math.abs(object.rotation) > .4);
   assert(Math.abs(object.position.x) > .2);
   const placed = object.position.clone();
+  sendFrame([handAt(.22, false, .09), handAt(.52, true, -.09)]);
   sendFrame([handAt(.22, false, .09), handAt(.52, true, -.09)]);
   assert(object.position.distanceTo(placed) < .001);
   assert.equal(control.held, object);
@@ -307,4 +375,36 @@ test('a momentary pinch prediction at contact does not discard an ongoing clap',
   sendFrame([handAt(.44, true), handAt(.56, true)]);
   assert.equal(claps.length, 1);
   assert.equal(orbits.length, 0);
+});
+
+function thumbSign(down = false) {
+  const points = [
+    [.40,.56], [.43,.52], [.48,.48], [.477,.43], [.472,.37],
+    [.52,.49], [.55,.47], [.56,.50], [.53,.51],
+    [.54,.53], [.57,.53], [.57,.56], [.54,.55],
+    [.53,.57], [.56,.58], [.55,.60], [.53,.59],
+    [.50,.61], [.53,.62], [.52,.64], [.50,.63],
+  ];
+  return points.map(([x, y]) => ({ x, y: down ? 1.10 - y : y }));
+}
+
+test('thumbs up adds once per hold and thumbs down requires a selected instrument', t => {
+  const { sendFrame, edits, send, object } = handScene(t);
+  for (let i = 0; i < 25; i++) sendFrame([thumbSign(true)]);
+  assert.equal(edits.length, 0);
+  for (let i = 0; i < 16; i++) sendFrame([thumbSign()]);
+  assert.equal(edits.length, 0);
+  for (let i = 0; i < 15; i++) sendFrame([thumbSign()]);
+  assert.deepEqual(edits, [{ kind: 'add', target: null }]);
+  for (let i = 0; i < 9; i++) send(.16, false);
+  send(.16, true);
+  send(.16, false);
+  for (let i = 0; i < 29; i++) sendFrame([thumbSign(true)]);
+  assert.deepEqual(edits, [{ kind: 'add', target: null }, { kind: 'remove', target: object }]);
+});
+
+test('thumbs up is blocked while the other hand pinches', t => {
+  const { sendFrame, edits } = handScene(t, () => null);
+  for (let i = 0; i < 23; i++) sendFrame([thumbSign(), handAt(.82, true)]);
+  assert.equal(edits.length, 0);
 });

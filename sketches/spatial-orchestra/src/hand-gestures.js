@@ -1,7 +1,9 @@
 import { isPlaybackPose } from './playback-gesture.js';
+import { editPose } from './edit-gesture.js';
 
-const GRAB_ON = .32;
-const GRAB_OFF = .48;
+const GRAB_ON = .40;
+const GRAB_OFF = .52;
+const CLEAR_PINCH = .24;
 const AIM_PAUSE_RATIO = .55;
 const AIM_PAUSE_MS = 110;
 const RELEASE_BLEND_MS = 155;
@@ -40,6 +42,7 @@ function smoothCursor(previous, target, dt, aspect, deadZone) {
 
 function updateCursor(track, palm, ratio, dt, now, wasPinching, previousTip, aspect) {
   if (track.pinching) {
+    if (track.pendingPinch) return previousTip;
     // Keep the last visible aim fixed while the fingers close, then follow the palm.
     if (!track.gripAnchor) track.gripAnchor = { cursor: previousTip, palm };
     const anchor = track.gripAnchor;
@@ -67,6 +70,16 @@ function updateCursor(track, palm, ratio, dt, now, wasPinching, previousTip, asp
 }
 const distance = (a, b, aspect = 1) => Math.hypot((a.x - b.x) * aspect, a.y - b.y);
 
+function updatePinch(track, ratio, newTrack) {
+  const wasPinching = track.pinching;
+  if (newTrack) return ratio < GRAB_ON;
+  const crossing = wasPinching ? ratio >= GRAB_OFF : ratio < GRAB_ON;
+  const confirmed = crossing && (track.pendingPinch || (!wasPinching && ratio < CLEAR_PINCH));
+  // A loose pinch and any release need two consecutive frames. A clear pinch can start immediately.
+  track.pendingPinch = crossing && !confirmed;
+  return confirmed ? !wasPinching : wasPinching;
+}
+
 export class HandGestures {
   tracks = [];
   serial = 0;
@@ -89,7 +102,7 @@ export class HandGestures {
       let track;
       let bestDistance = .23;
       for (const candidate of unused) {
-        const separation = distance(wrist, candidate.points[0], aspect);
+        const separation = distance(wrist, candidate.wrist, aspect);
         const score = separation + (label && candidate.label !== label ? .065 : 0);
         if (score >= bestDistance || now - candidate.seenAt > LOST_AFTER) continue;
         track = candidate;
@@ -97,10 +110,11 @@ export class HandGestures {
       }
       if (!track) {
         track = {
-          id: ++this.serial, label, points, tip: points[INDEX_TIP], rawTip: points[INDEX_TIP],
+          id: ++this.serial, label, points, wrist, tip: points[INDEX_TIP], rawTip: points[INDEX_TIP],
           seenAt: now, pinching: false, wasPinching: true, lastSwipe: -Infinity, swipe: null,
           palm: palmCenter(points), finger: points[INDEX_TIP], pendingTip: null,
           pinchRatio: 0, gripAnchor: null, aimPauseAt: null, releasedAt: -Infinity,
+          samples: 0,
         };
       }
       const newTrack = !unused.delete(track);
@@ -117,15 +131,19 @@ export class HandGestures {
       const palmSpan = Math.hypot(palmLength, palmWidth) / Math.SQRT2;
       track.palmSpan = palmSpan >= .018 ? palmSpan : null;
       const ratio = distance(rawTip, points[THUMB_TIP], aspect) / Math.max(.025, palmLength, palmWidth);
-      track.pinching = ratio < (wasPinching ? GRAB_OFF : GRAB_ON);
+      track.pinching = updatePinch(track, ratio, newTrack);
       const wasPlaybackPose = track.playbackPose;
+      const wasEditPose = track.editPose;
       track.playbackPose = !track.pinching && isPlaybackPose(points, aspect, palmLength);
+      track.editPose = !track.pinching && !track.playbackPose ? editPose(points, aspect, palmLength) : null;
       const narrowing = track.pinchRatio >= AIM_LOCK_RATIO || track.pinchRatio - ratio >= .025;
       track.startedClosing = !newTrack && !wasPinching && narrowing && ratio < AIM_LOCK_RATIO;
 
       track.clapPoint = palmCenter(points);
       const palmShift = distance(track.clapPoint, track.palm, aspect);
       const tipShift = distance(rawTip, previousRawTip, aspect);
+      const settling = ++track.samples <= 3;
+      let correctedFirstTip = false;
       if (!newTrack && !wasPinching && !track.pinching && ratio >= AIM_PAUSE_RATIO &&
           tipShift > .075 && palmShift < tipShift * .38) {
         if (!track.pendingTip || distance(rawTip, track.pendingTip, aspect) > .042) {
@@ -133,6 +151,7 @@ export class HandGestures {
           rawTip = previousRawTip;
           points[INDEX_TIP] = rawTip;
         } else {
+          correctedFirstTip = settling;
           track.pendingTip = null;
         }
       } else {
@@ -143,13 +162,15 @@ export class HandGestures {
       track.palm = palmCenter(track.points);
       track.finger = track.points[INDEX_TIP];
       track.rawTip = rawTip;
-      track.tip = updateCursor(track, track.palm, ratio, dt, now, wasPinching, previousTip, aspect);
+      // If the next two samples agree, drop the first bad fingertip reading.
+      track.tip = correctedFirstTip ? rawTip : updateCursor(track, track.palm, ratio, dt, now, wasPinching, previousTip, aspect);
       track.pinchRatio = ratio;
       track.seenAt = now;
+      track.wrist = wrist;
       track.label = label ?? track.label;
       const speed = distance(rawTip, previousRawTip, aspect) * 1000 / dt;
       const closing = track.aimPauseAt !== null && now - track.aimPauseAt <= AIM_PAUSE_MS;
-      if (!wasPinching && !track.pinching && !wasPlaybackPose && !track.playbackPose && !closing && now - track.releasedAt >= RELEASE_BLEND_MS &&
+      if (!settling && !wasPinching && !track.pinching && !wasPlaybackPose && !track.playbackPose && !wasEditPose && !track.editPose && !closing && now - track.releasedAt >= RELEASE_BLEND_MS &&
           dt <= 100 && speed >= 1.45 && now - track.lastSwipe >= SWIPE_COOLDOWN) {
         track.lastSwipe = now;
         track.swipe = { from: previousTip, to: rawTip, speed };
@@ -159,6 +180,7 @@ export class HandGestures {
 
     for (const track of unused) {
       track.wasPinching = track.pinching;
+      track.pendingPinch = false;
       if (now - track.seenAt <= LOST_AFTER) next.push(track);
     }
     this.tracks = next.sort((a, b) => a.id - b.id);

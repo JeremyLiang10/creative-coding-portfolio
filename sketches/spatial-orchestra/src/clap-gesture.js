@@ -20,7 +20,7 @@ export function createClapGesture() {
   return {
     reset,
     update(hands, now, aspect) {
-      if (hands.some(hand => hand.playbackPose)) {
+      if (hands.some(hand => hand.playbackPose || hand.editPose)) {
         reset();
         return 0;
       }

@@ -46,14 +46,31 @@ test('release starts from the held cursor and suppresses a false swipe', () => {
   update(0, .50, .52, .8);
   update(40, .50, .42, .2);
   const held = update(80, .43, .4, .2).tip.x;
-  const opened = update(120, .43, .66, .65);
+  const occluded = update(120, .43, .66, .65);
+  assert(occluded.pinching);
+  assert.equal(occluded.tip.x, held);
+  const opened = update(160, .43, .66, .65);
   assert.equal(opened.tip.x, held);
   assert.equal(opened.swipe, null);
-  const settling = update(160, .43, .66, .65);
+  const settling = update(200, .43, .66, .65);
   assert(settling.tip.x < held && settling.tip.x > .34);
   assert.equal(settling.swipe, null);
-  for (let now = 200; now <= 280; now += 40) update(now, .43, .66, .65);
-  assert(update(320, .34, .47, .65).swipe, 'a confirmed open-hand swipe works again');
+  for (let now = 240; now <= 320; now += 40) update(now, .43, .66, .65);
+  assert(update(360, .34, .47, .65).swipe, 'a confirmed open-hand swipe works again');
+});
+
+test('a loose pinch confirms across two frames and ignores single-frame release spikes', () => {
+  const update = tracker();
+  update(0, .5, .52, .8);
+  assert(!update(40, .5, .44, .35).pinching);
+  assert(!update(80, .5, .52, .8).pinching);
+  assert(!update(120, .5, .44, .35).pinching);
+  assert(update(160, .5, .44, .35).pinching);
+  assert(update(200, .5, .44, .70).pinching);
+  const held = update(240, .5, .44, .38);
+  assert(held.pinching && held.wasPinching);
+  assert(update(280, .5, .44, .61).pinching);
+  assert(!update(320, .5, .44, .61).pinching);
 });
 
 test('a near-pinch that stays open resumes pointing', () => {
@@ -79,6 +96,15 @@ test('small jitter stays inside the dead zone', () => {
   const update = tracker();
   const aim = update(0, .5, .52, .8).tip.x;
   for (let n = 1; n < 10; n++) assert.equal(update(n * 40, .5, .52 + (n % 2 ? .004 : -.004), .8).tip.x, aim);
+});
+
+test('two agreeing frames correct a bad first fingertip position without a swipe', () => {
+  const update = tracker();
+  const initial = update(0, .50, .64, .8).tip.x;
+  assert.equal(update(40, .50, .49, .8).tip.x, initial);
+  const corrected = update(80, .50, .50, .8);
+  assert.equal(corrected.tip.x, .50);
+  assert.equal(corrected.swipe, null);
 });
 
 test('an isolated fingertip jump does not move or trigger the cursor', () => {

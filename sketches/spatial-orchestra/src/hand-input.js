@@ -3,17 +3,22 @@ import { AIM_LOCK_RATIO, HandGestures, LOST_AFTER } from './hand-gestures.js';
 import { createGripDepth } from './hand-depth.js';
 import { createPlaybackGesture } from './playback-gesture.js';
 import { createClapGesture } from './clap-gesture.js';
+import { createEditGesture } from './edit-gesture.js';
 import { clamp, MAX_HEIGHT, MIN_HEIGHT, RADIUS, TAU } from './spatial.js';
 import { moveObject } from './sound-objects.js';
 
 // The central camera area covers the canvas, allowing the elbow to stay close to the body.
 export const cameraFrame = { insetX: .12, insetY: .10 };
 const cursorInset = 2;
+const previewGrace = 115;
+const aimGrace = 180;
+const aimDrift = 26;
 const closeWindow = 500;
 const closePalmTravel = .10;
 const minSeparation = .07;
 const aimOffsets = [
   [7, 0], [-7, 0], [0, 7], [0, -7], [5, 5], [-5, 5], [5, -5], [-5, -5],
+  [12, 0], [-12, 0], [0, 12], [0, -12], [8, 8], [-8, 8], [8, -8], [-8, -8],
 ];
 
 function screenPoint(point, rect) {
@@ -41,6 +46,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
   const gestures = new HandGestures();
   const playback = createPlaybackGesture(() => actions.togglePlayback?.(), LOST_AFTER);
   const clap = createClapGesture();
+  const edit = createEditGesture((kind, target) => actions.edit?.(kind, target), LOST_AFTER);
   const plane = new T.Plane();
   const point = new T.Vector3();
   const offset = new T.Vector3();
@@ -69,6 +75,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
 
   function clear() {
     playback.interrupt();
+    edit.interrupt();
     clap.reset();
     clapFeedbackUntil = -Infinity;
     release();
@@ -106,21 +113,31 @@ export function bindHandInput(stage, actions, picker, feedback) {
       return { hand, aimPoint: hand.tip, position: screenPoint(hand.tip, rect), target: grip.object, startedPinch };
     }
     let { previous, closing } = aims.get(hand.id) ?? {};
-    if (tool !== 'pluck' && !closing && previous && (hand.startedClosing || startedPinch) && now - previous.at <= LOST_AFTER) {
+    const palmTravel = aim => Math.hypot((hand.palm.x - aim.palm.x) * aspect, hand.palm.y - aim.palm.y);
+    const usable = aim => aim && actions.hasObject(aim.object) && pointOverCanvas(aim.position.x, aim.position.y);
+    const pointer = screenPoint(hand.tip, rect);
+    const onCanvas = pointOverCanvas(pointer.x, pointer.y);
+    if (!usable(previous) || now - previous.at > aimGrace || palmTravel(previous) > .045) previous = null;
+    if (tool !== 'pluck' && onCanvas && !closing && previous && (hand.startedClosing || startedPinch)) {
       closing = { ...previous, startedAt: now };
     }
-    if (closing && (hand.pinchRatio >= AIM_LOCK_RATIO || now - closing.startedAt > closeWindow ||
-        Math.hypot((hand.palm.x - closing.palm.x) * aspect, hand.palm.y - closing.palm.y) > closePalmTravel)) {
+    if (closing && (tool === 'pluck' || !onCanvas || !usable(closing) || hand.pinchRatio >= AIM_LOCK_RATIO ||
+        now - closing.startedAt > closeWindow || palmTravel(closing) > closePalmTravel)) {
       closing = null;
     }
-    const aimPoint = closing?.tip ?? hand.tip;
-    const position = screenPoint(aimPoint, rect);
-    const hit = targetAt(position, rect, true);
-    const target = closing && hit !== closing.object ? null : hit;
+    const hit = closing?.object ?? targetAt(pointer, rect, true);
+    const nearbyAim = tool !== 'pluck' && onCanvas && !hand.pinching && !hit && previous &&
+      Math.hypot(pointer.x - previous.position.x, pointer.y - previous.position.y) <= aimDrift ? previous : null;
+    const aim = closing ?? nearbyAim;
+    const aimPoint = aim?.tip ?? hand.tip;
+    const position = aim?.position ?? pointer;
+    const target = aim?.object ?? hit;
     if (closing && target && startedPinch) gestures.anchorPinch(hand, aimPoint);
-    previous = !hand.pinching && !closing && target ? { object: target, tip: aimPoint, palm: hand.palm, at: now } : null;
+    previous = !hand.pinching && !closing && hit
+      ? { object: hit, tip: hand.tip, position: pointer, palm: hand.palm, at: now }
+      : nearbyAim;
     aims.set(hand.id, { previous, closing: hand.pinching ? null : closing });
-    return { hand, aimPoint, position, target, startedPinch, empty: !hit && !closing };
+    return { hand, aimPoint, position, target, startedPinch, empty: !target };
   }
 
   function grab({ hand, target: object, position }, rect, now) {
@@ -273,7 +290,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
     read(results, now, aspect) {
       const hands = gestures.update(results.multiHandLandmarks ?? [], results.multiHandedness ?? [], now, aspect);
       const fresh = hands.filter(hand => hand.seenAt === now);
-      feedback.detections?.(fresh);
+      feedback.detections?.(hands.filter(hand => now - hand.seenAt <= previewGrace));
       if (now < mouseUntil || actions.mouseBusy()) return;
       if (now <= lastHandled) return;
       lastHandled = now;
@@ -308,16 +325,19 @@ export function bindHandInput(stage, actions, picker, feedback) {
         if (owner?.pinching && owner.seenAt !== now) return;
         if (!owner?.pinching) release();
       }
-      const transport = playback.update(fresh, Boolean(grip || viewGrip || hands.some(hand => hand.pinching)), now);
-      if (transport) {
-        const hand = transport.hand;
+      const busyGesture = Boolean(grip || viewGrip || hands.some(hand => hand.pinching));
+      const changingObjects = edit.update(fresh, busyGesture || tool !== 'arrange' || hands.some(hand => hand.playbackPose), actions.selection?.(), now);
+      const transport = playback.update(fresh, busyGesture || Boolean(changingObjects), now);
+      const holdingPose = changingObjects ?? transport;
+      if (holdingPose) {
+        const hand = holdingPose.hand;
         active = true;
         primaryId = hand.id;
         aims.clear();
         actions.hover(null);
         feedback.cursor(screenPoint(hand.tip, rect), 'transport', hand.tip, hand.id);
         showWireframes(hands, [], rect, aspect, 'transport');
-        feedback.state(transport.message);
+        feedback.state(holdingPose.message);
         return;
       }
       const resolved = fresh.map(hand => resolveAim(hand, rect, tool, now, aspect));
@@ -328,13 +348,13 @@ export function bindHandInput(stage, actions, picker, feedback) {
       if (viewGrip) {
         const pair = viewGrip.ids.map(id => hands.find(hand => hand.id === id));
         if (tool !== 'arrange' || !pair.every(hand => hand?.pinching)) viewGrip = null;
-        else if (pair.some(hand => hand.seenAt !== now)) {
+        else if (pair.some(hand => hand.seenAt !== now || hand.pendingPinch)) {
           viewGrip.interrupted = true;
           return;
         }
       } else if (!grip && tool === 'arrange' && resolved.length === 2 &&
           resolved.some(entry => entry.startedPinch) && resolved.every(entry =>
-            entry.hand.pinching && entry.empty && pointOverCanvas(entry.position.x, entry.position.y))) {
+            entry.hand.pinching && !entry.hand.pendingPinch && entry.empty && pointOverCanvas(entry.position.x, entry.position.y))) {
         const pair = handPair(fresh[0], fresh[1], aspect);
         if (pair.separation >= minSeparation) {
           viewGrip = { ids: fresh.map(hand => hand.id), position: screenPoint(pair.center, rect), separation: pair.separation };
@@ -362,7 +382,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
       if (tool === 'touch' && target && startedPinch) actions.play(target, .86, 'touch');
       if (grip) {
         const second = hands.find(hand => hand !== primary && hand.pinching && now - hand.seenAt <= LOST_AFTER);
-        if (!second || second.seenAt === now) {
+        if (!primary.pendingPinch && (!second || (second.seenAt === now && !second.pendingPinch))) {
           moveGrip(gripPosition(primary, second, position, rect, aspect), rect, now, primary.palmSpan, Boolean(second));
         }
         actions.changed();

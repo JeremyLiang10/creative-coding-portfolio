@@ -6,6 +6,8 @@
   <meta name="description" content="Spatial Orchestra is a gesture-controlled 3D instrument built around a virtual record player.">
   <title>Spatial Orchestra — Yuming Liang</title>
   <link rel="stylesheet" href="../style.css?v=course">
+  <link rel="stylesheet" href="./spatial-orchestra.css">
+  <script type="module" src="./spatial-orchestra.js"></script>
 </head>
 <body>
   <header>
@@ -16,7 +18,10 @@
     </nav>
   </header>
   <main class="project-page">
-    <section class="interactive-stage" aria-label="Interactive artwork">
+    <section id="orchestra-stage" class="interactive-stage" aria-label="Interactive artwork">
+      <div class="orchestra-toolbar">
+        <button type="button" aria-controls="orchestra-stage" hidden>Fullscreen ↗</button>
+      </div>
       <iframe src="../sketches/spatial-orchestra/" title="Spatial Orchestra interactive 3D instrument" allow="camera 'self'" tabindex="0"></iframe>
     </section>
     <section class="detail-info">
@@ -27,7 +32,7 @@
         <p class="concept">A virtual record player becomes a stage for six instruments, from synth and percussion to guitar and guzheng. Arrange objects on the record to change the music. When two instruments move close together, they form a shared sound and wave.</p>
         <h2>Interaction</h2>
         <p>Choose Enable sound, then drag an instrument to move it. Hold Shift while dragging to change its height and pitch. In Performance, choose Touch or Pluck to play individual instruments.</p>
-        <p>Turn on Hand tracking to grab instruments with a pinch. First person shows your hands as wireframes. In Arrange, clap to add a beat, or hold up a V sign to pause and resume playback.</p>
+        <p>Turn on Hand tracking to grab instruments with a pinch. First person shows your hands as wireframes. In Arrange, clap to add a beat, hold thumbs up to add an instrument, or select an instrument and hold thumbs down to remove it. Hold up a V sign to pause and resume playback.</p>
         <p class="detail-note">Camera access is optional. The sketch processes camera frames locally in your browser.</p>
       </div>
       <dl>

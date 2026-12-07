@@ -37,6 +37,7 @@ Place the front-facing camera near the top center of the display and click **Han
 - To move the camera in **Arrange**, aim both index fingers at empty space and pinch with both hands. Move them together to orbit or tilt the view. Spread them to zoom in, or bring them together to zoom out. Open either hand to stop moving the camera.
 - Click **Enable sound** once. Hold up an index and middle finger in a V for half a second to start or pause playback. Relax your fingers before doing it again. This controls automatic playback in **Ambient** and the sequencer in **Performance**.
 - In **Arrange**, start with both hands apart and clap in view of the camera to add a percussion hit and a ripple on the record. Separate your hands again before repeating. With audio muted the ripple still appears.
+- In **Arrange**, hold thumbs up to add an instrument of the selected type, or the last type you added. The first addition defaults to a sphere. Select an instrument and hold thumbs down to delete it. Relax your fingers between gestures.
 - In Performance **Touch**, pinch over an instrument to play it once. In **Pluck**, sweep across it with an open hand. A tracking gap releases any grab. The mouse stays available for view controls and as an alternative input.
 
 The hand camera and landmark tracking run in `src/hand-camera.js` and `src/hand-gestures.js`. `src/hand-input.js` maps the fingertip to the same scene raycaster used by the mouse. Local MediaPipe runtime files and license are under `vendor/hands/`.
