@@ -1,0 +1,273 @@
+import { AudioEngine } from './audio-engine.js';
+import { bindHandControls } from './hand-controls.js';
+import { createScenePicker } from './scene-picker.js';
+import { bindInteraction } from './interaction.js';
+import { createStage } from './scene.js';
+import { Sequencer } from './sequencer.js';
+import { animateObject, createSoundObject, disposeObject, instruments, moveObject, originalArrangement } from './sound-objects.js';
+import { createRelationships, MAX_OBJECTS, TAU } from './spatial.js';
+import { createWaveInterference } from './wave-interference.js';
+import { bindUI } from './ui.js';
+import { clearSoundVisual, strikeObject } from './sound-visuals.js';
+
+const error = document.getElementById('error');
+
+function start() {
+  const stage = createStage(document.getElementById('stage'));
+  const audio = new AudioEngine();
+  const clock = new Sequencer(audio);
+  const updateRelationships = createRelationships(stage.scene);
+  const interference = createWaveInterference(stage, audio);
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const objects = [];
+  const meshes = [];
+  const picker = createScenePicker(stage.camera, meshes);
+  const clapDrum = { type: 'drum', instrument: instruments.drum, position: { x: 0, y: 2.65 },
+    size: 1, rotation: .4, proximity: 0, motion: 0 };
+  let serial = 0;
+  let selected = null;
+  let hovered = null;
+  let dragging = null;
+  let mode = 'ambient';
+  let tool = 'arrange';
+  let looping = false;
+  let ambientPaused = false;
+  let playbackPosition = null;
+  let audible = false;
+  let unlocking = false;
+
+  function refresh() {
+    ui.state(mode, tool, looping, audible);
+    ui.inspect(selected, tool);
+  }
+
+  function select(object) {
+    selected = object;
+    ui.inspect(selected, tool);
+  }
+
+  function create(type, x, y, z) {
+    const object = createSoundObject(stage, ++serial, type, x, y, z);
+    objects.push(object);
+    meshes.push(object.mesh);
+    return object;
+  }
+
+  function remove(object) {
+    if (!object) return;
+    if (dragging === object) {
+      handInput.reset();
+      interaction.reset();
+    }
+    if (hovered === object) hovered = null;
+    clock.cancel(object);
+    interference.forget(object);
+    audio.release(object);
+    const index = objects.indexOf(object);
+    objects.splice(index, 1);
+    meshes.splice(index, 1);
+    disposeObject(object);
+    if (selected === object) select(null);
+    ui.count(objects.length);
+  }
+
+  function restart(checkpoint) {
+    interference.clear();
+    audio.silence();
+    for (const object of objects) clearSoundVisual(object);
+    const clockMode = mode === 'ambient' && !ambientPaused ? 'ambient' : looping ? 'sequencer' : null;
+    clock.setMode(audible ? clockMode : null, checkpoint);
+    refresh();
+  }
+
+  function reset() {
+    playbackPosition = null;
+    setTool('arrange');
+    handInput.reset();
+    interaction.reset();
+    for (const object of [...objects]) remove(object);
+    serial = 0;
+    for (const placement of originalArrangement) create(...placement);
+    ui.count(objects.length);
+    restart();
+  }
+
+  function setTool(next) {
+    if (tool === next) return;
+    handInput.reset();
+    interaction.reset();
+    hovered = null;
+    tool = next;
+    refresh();
+  }
+
+  function togglePlayback() {
+    if (!audible) return 'Click Enable sound before using the playback gesture.';
+    const playing = mode === 'ambient' ? ambientPaused : !looping;
+    if (mode === 'ambient') ambientPaused = !playing;
+    else looping = playing;
+    const resumeFrom = playing ? playbackPosition : null;
+    playbackPosition = playing ? null : clock.checkpoint();
+    restart(resumeFrom);
+    return playing ? 'Playback started · Relax your fingers' : 'Playback paused · Relax your fingers';
+  }
+
+  function add(type) {
+    if (objects.length >= MAX_OBJECTS) return;
+    const y = { keys: 2.15, bass: 1.03, chord: 2.6, drum: 1.35, guitar: 2.45, guzheng: 1.95 }[type];
+    let best = -Infinity;
+    let position = [0, y, 0];
+    for (const radius of [1.85, 2.8, 3.8]) {
+      for (let i = 0; i < 12; i++) {
+        const angle = ((i * 5 + serial) % 12) / 12 * TAU;
+        const x = Math.cos(angle) * radius;
+        const z = Math.sin(angle) * radius;
+        let score = 2.5 - radius * .12;
+        for (const object of objects) {
+          score = Math.min(score, Math.hypot(x - object.position.x, (y - object.position.y) * .45, z - object.position.z));
+        }
+        if (score > best) {
+          best = score;
+          position = [x, y, z];
+        }
+      }
+    }
+    setTool('arrange');
+    select(create(type, ...position));
+    ui.count(objects.length);
+  }
+
+  const ui = bindUI({
+    add, reset,
+    remove: () => remove(selected),
+    mode(next) {
+      if (mode === next) return;
+      setTool('arrange');
+      handInput.reset();
+      interaction.reset();
+      mode = next;
+      looping = false;
+      ambientPaused = false;
+      playbackPosition = null;
+      restart();
+    },
+    tool: setTool,
+    view(next) {
+      handInput.reset();
+      const view = stage.toggleView(next);
+      handInput.setFirstPerson(view === 'first');
+      return view;
+    },
+    guides: stage.setGuides,
+    tempo: bpm => clock.setTempo(bpm),
+    sequence() {
+      if (audible) togglePlayback();
+      else if (mode === 'ambient') void enableSound();
+      else {
+        looping = !looping;
+        restart();
+        if (looping) void enableSound();
+      }
+    },
+    audio() {
+      playbackPosition = null;
+      if (audible) {
+        audible = false;
+        restart();
+      } else {
+        ambientPaused = false;
+        void enableSound();
+      }
+    },
+    transform(key, value) {
+      if (!selected) return;
+      if (key === 'height') {
+        moveObject(selected, selected.position.x, value, selected.position.z, .08);
+      } else {
+        selected[key] = value;
+      }
+      ui.inspect(selected, tool);
+    },
+  });
+
+  async function enableSound() {
+    if (unlocking) return;
+    unlocking = true;
+    try {
+      const missingBanks = await audio.enable();
+      error.textContent = missingBanks.length ? `${missingBanks.join(' and ')} samples could not load. Toggle sound to retry.` : '';
+      error.hidden = missingBanks.length === 0;
+      audible = true;
+      restart();
+    } catch (cause) {
+      console.warn(cause);
+      error.textContent = 'Sound could not start. Click Enable sound to try again.';
+      error.hidden = false;
+      looping = false;
+      refresh();
+    } finally {
+      unlocking = false;
+    }
+  }
+
+  const actions = {
+    tool: () => tool,
+    togglePlayback,
+    clap(strength) {
+      stage.clap(strength);
+      if (audible) audio.play(clapDrum, strength, audio.time, 'clap');
+    },
+    select,
+    hover: object => { hovered = object; },
+    drag(object) {
+      dragging = object;
+      if (object && clock.mode === 'sequencer') clock.cancel(object);
+    },
+    changed: () => ui.inspect(selected, tool),
+    play(object, strength, kind) {
+      if (mode !== 'performance') return;
+      object.contactTime = .19;
+      const timing = audible ? audio.play(object, strength, audio.time, kind) : null;
+      strikeObject(object, strength, kind, timing);
+    },
+  };
+  const interaction = bindInteraction(stage, {
+    ...actions,
+    useMouse: force => handInput.useMouse(force),
+  }, picker);
+  const handInput = bindHandControls(stage, {
+    ...actions,
+    mouseBusy: () => interaction.busy,
+  }, picker);
+
+  reset();
+  let previous = performance.now();
+  let nextAudioUpdate = 0;
+  function frame(now) {
+    const dt = Math.min(.06, (now - previous) / 1000);
+    previous = now;
+    handInput.frame(now);
+    updateRelationships(objects, dt);
+    const phase = clock.update(objects, dragging);
+    if (now >= nextAudioUpdate) {
+      audio.update(mode === 'ambient');
+      nextAudioUpdate = now + 32;
+    }
+    const editing = tool === 'arrange' ? selected : null;
+    for (const object of objects) {
+      animateObject(object, dt, now, stage.camera, editing === object, hovered === object, reducedMotion.matches, handInput.held === object);
+    }
+    ui.fusion(interference.update(objects, selected, now, dt, reducedMotion.matches, audible));
+    stage.render(dt, phase, Boolean(clock.mode) && audio.running && !reducedMotion.matches, reducedMotion.matches);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+try {
+  start();
+} catch (cause) {
+  console.error(cause);
+  error.textContent = 'The 3D scene could not start. Open this page in a browser with WebGL enabled.';
+  error.hidden = false;
+}

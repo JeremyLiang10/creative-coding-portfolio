@@ -50,3 +50,9 @@ Self Portrait retains its original 500×500 canvas. Generative Portrait uses an 
 - A Three.js classroom scene developed locally with Codex assistance. The detail page embeds the standalone sketch and includes a full-size link.
 - The Three.js runtime is pinned to 0.180.0. The Mixamo Soldier model and its idle animation load from the [Three.js r180 example asset](https://github.com/mrdoob/three.js/blob/r180/examples/models/gltf/Soldier.glb).
 - The gallery cover is a screenshot of the scene.
+
+## Spatial Orchestra
+
+- Local Three.js and Web Audio coursework sketch developed with Codex assistance. The gallery cover is a screenshot of the actual scene.
+- The detail page embeds the standalone sketch with camera access delegated to the same-origin iframe. The standalone link gives the instrument more room and is an alternative for camera use.
+- The sketch bundles its Three.js and MediaPipe runtimes and carries their license notices. Guitar and guzheng sample credits are in the sketch README.

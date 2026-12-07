@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080e14">
+  <title>Spatial Orchestra</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./vendor/hands/hands.js"></script>
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <main id="stage" aria-label="Interactive three-dimensional instrument space"></main>
+  <canvas id="hand-wireframe" aria-hidden="true" hidden></canvas>
+  <div id="hand-cursor" aria-hidden="true" hidden></div>
+
+  <header id="header">
+    <h1>Spatial Orchestra</h1>
+    <div class="mode-controls">
+      <div class="switch" role="group" aria-label="Mode">
+        <button id="ambient" aria-pressed="true">Ambient</button>
+        <button id="performance" aria-pressed="false">Performance</button>
+      </div>
+      <button id="hands" type="button" aria-pressed="false">Hand tracking</button>
+    </div>
+  </header>
+
+  <div id="transport" aria-label="Playback and view controls">
+    <button id="audio" aria-pressed="false">Enable sound</button>
+    <label id="tempo-control">
+      <span id="bpm">92 BPM</span>
+      <input id="tempo" type="range" min="55" max="150" value="92" aria-label="Tempo">
+    </label>
+    <div class="view-controls" role="group" aria-label="View and reset">
+      <button id="view" aria-pressed="false">Top view</button>
+      <button id="first-person" aria-pressed="false">First person</button>
+      <button id="guides" aria-pressed="true">Guides</button>
+      <button id="reset">Reset</button>
+    </div>
+  </div>
+
+  <div id="tools">
+    <div class="switch" role="group" aria-label="Interaction tool">
+      <button id="arrange" aria-pressed="true">Arrange</button>
+      <button id="touch" aria-pressed="false" hidden>Touch</button>
+      <button id="pluck" aria-pressed="false" hidden>Pluck</button>
+    </div>
+    <button id="sequence" aria-pressed="false" hidden>Start sequencer</button>
+  </div>
+
+  <div id="hand-panel">
+    <p id="hand-status" role="status" hidden></p>
+    <details id="hand-preview" hidden>
+      <summary>Camera preview <span id="hand-count"></span></summary>
+      <div id="hand-feed">
+        <div id="hand-range" aria-hidden="true"></div>
+        <div class="hand-preview-dot" aria-hidden="true" hidden></div>
+        <div class="hand-preview-dot" aria-hidden="true" hidden></div>
+      </div>
+    </details>
+  </div>
+
+  <aside id="inspector" aria-labelledby="selection" hidden>
+    <h2 id="selection"></h2>
+    <div class="readouts"><span id="pitch"></span><span id="step"></span></div>
+    <p id="fusion-name" hidden></p>
+    <label>Height <input id="height" type="range" step=".01"></label>
+    <label>Size <input id="size" type="range" min=".65" max="1.8" step=".01"></label>
+    <label>Rotation <input id="rotation" type="range" min="-3.14" max="3.14" step=".01"></label>
+    <button id="remove">Remove object</button>
+  </aside>
+
+  <footer>
+    <div id="palette" role="group" aria-label="Add sound objects">
+      <button data-type="keys"><i aria-hidden="true"></i><span>Sphere<small>Melody</small></span></button>
+      <button data-type="drum"><i aria-hidden="true"></i><span>Cube<small>Percussion</small></span></button>
+      <button data-type="chord"><i aria-hidden="true"></i><span>Crystal<small>Harmony</small></span></button>
+      <button data-type="bass"><i aria-hidden="true"></i><span>Triangle<small>Bass</small></span></button>
+      <button data-type="guitar"><i aria-hidden="true"></i><span>Guitar<small>Acoustic</small></span></button>
+      <button data-type="guzheng"><i aria-hidden="true"></i><span>Guzheng<small>Plucked strings</small></span></button>
+    </div>
+    <p id="hint"></p>
+    <span id="count" aria-live="polite"></span>
+  </footer>
+  <p id="error" role="alert" hidden></p>
+</body>
+</html>

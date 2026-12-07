@@ -1,0 +1,384 @@
+import * as T from '../vendor/three.module.min.js';
+import { AIM_LOCK_RATIO, HandGestures, LOST_AFTER } from './hand-gestures.js';
+import { createGripDepth } from './hand-depth.js';
+import { createPlaybackGesture } from './playback-gesture.js';
+import { createClapGesture } from './clap-gesture.js';
+import { clamp, MAX_HEIGHT, MIN_HEIGHT, RADIUS, TAU } from './spatial.js';
+import { moveObject } from './sound-objects.js';
+
+// The central camera area covers the canvas, allowing the elbow to stay close to the body.
+export const cameraFrame = { insetX: .12, insetY: .10 };
+const cursorInset = 2;
+const closeWindow = 500;
+const closePalmTravel = .10;
+const minSeparation = .07;
+const aimOffsets = [
+  [7, 0], [-7, 0], [0, 7], [0, -7], [5, 5], [-5, 5], [5, -5], [-5, -5],
+];
+
+function screenPoint(point, rect) {
+  const { insetX, insetY } = cameraFrame;
+  const x = clamp((point.x - insetX) / (1 - 2 * insetX), 0, 1);
+  const y = clamp((point.y - insetY) / (1 - 2 * insetY), 0, 1);
+  return {
+    x: rect.left + clamp(x * rect.width, cursorInset, rect.width - cursorInset),
+    y: rect.top + clamp(y * rect.height, cursorInset, rect.height - cursorInset),
+  };
+}
+
+function handPair(a, b, aspect) {
+  const dx = (b.palm.x - a.palm.x) * aspect;
+  const dy = b.palm.y - a.palm.y;
+  return {
+    center: { x: (a.palm.x + b.palm.x) / 2, y: (a.palm.y + b.palm.y) / 2 },
+    separation: Math.hypot(dx, dy),
+    angle: Math.atan2(dy, dx),
+  };
+}
+
+export function bindHandInput(stage, actions, picker, feedback) {
+  const { camera, canvas } = stage;
+  const gestures = new HandGestures();
+  const playback = createPlaybackGesture(() => actions.togglePlayback?.(), LOST_AFTER);
+  const clap = createClapGesture();
+  const plane = new T.Plane();
+  const point = new T.Vector3();
+  const offset = new T.Vector3();
+  const normal = new T.Vector3();
+  const forward = new T.Vector3();
+  const impulse = new T.Vector3();
+  const pluckTimes = new WeakMap();
+  const aims = new Map();
+  let lastHandled = -Infinity;
+  let mouseUntil = -Infinity;
+  let active = false;
+  let primaryId = null;
+  let grip = null;
+  let scaleStart = null;
+  let viewGrip = null;
+  let wireframeFrame = null;
+  let clapFeedbackUntil = -Infinity;
+
+  function release() {
+    if (!grip) return;
+    grip = null;
+    scaleStart = null;
+    stage.lockView(false);
+    actions.drag(null);
+  }
+
+  function clear() {
+    playback.interrupt();
+    clap.reset();
+    clapFeedbackUntil = -Infinity;
+    release();
+    if (active) actions.hover(null);
+    active = false;
+    primaryId = null;
+    aims.clear();
+    viewGrip = null;
+    feedback.cursor(null);
+    wireframeFrame = null;
+    feedback.hands?.([]);
+  }
+
+  function pointOverCanvas(x, y) {
+    return document.elementFromPoint(x, y) === canvas;
+  }
+
+  function targetAt(position, rect, assisted) {
+    const { x, y } = position;
+    if (!pointOverCanvas(x, y)) return null;
+    const direct = picker.pick(x, y, rect);
+    if (direct || !assisted) return direct;
+    // Assist a small near-miss only after the center ray misses, so foreground objects still win.
+    for (const [dx, dy] of aimOffsets) {
+      if (!pointOverCanvas(x + dx, y + dy)) continue;
+      const target = picker.pick(x + dx, y + dy, rect);
+      if (target) return target;
+    }
+    return null;
+  }
+
+  function resolveAim(hand, rect, tool, now, aspect) {
+    const startedPinch = hand.pinching && !hand.wasPinching;
+    if (grip?.id === hand.id && hand.pinching) {
+      return { hand, aimPoint: hand.tip, position: screenPoint(hand.tip, rect), target: grip.object, startedPinch };
+    }
+    let { previous, closing } = aims.get(hand.id) ?? {};
+    if (tool !== 'pluck' && !closing && previous && (hand.startedClosing || startedPinch) && now - previous.at <= LOST_AFTER) {
+      closing = { ...previous, startedAt: now };
+    }
+    if (closing && (hand.pinchRatio >= AIM_LOCK_RATIO || now - closing.startedAt > closeWindow ||
+        Math.hypot((hand.palm.x - closing.palm.x) * aspect, hand.palm.y - closing.palm.y) > closePalmTravel)) {
+      closing = null;
+    }
+    const aimPoint = closing?.tip ?? hand.tip;
+    const position = screenPoint(aimPoint, rect);
+    const hit = targetAt(position, rect, true);
+    const target = closing && hit !== closing.object ? null : hit;
+    if (closing && target && startedPinch) gestures.anchorPinch(hand, aimPoint);
+    previous = !hand.pinching && !closing && target ? { object: target, tip: aimPoint, palm: hand.palm, at: now } : null;
+    aims.set(hand.id, { previous, closing: hand.pinching ? null : closing });
+    return { hand, aimPoint, position, target, startedPinch, empty: !hit && !closing };
+  }
+
+  function grab({ hand, target: object, position }, rect, now) {
+    camera.getWorldDirection(normal);
+    plane.setFromNormalAndCoplanarPoint(normal, object.position);
+    if (!picker.cast(position.x, position.y, rect).intersectPlane(plane, point)) return;
+    offset.copy(object.position).sub(point);
+    // Depth follows the floor to preserve the object's pitch.
+    forward.set(normal.x, 0, normal.z).normalize();
+    grip = { id: hand.id, object, position, shiftX: 0, shiftY: 0, lastAt: now,
+      depth: createGripDepth(hand.palmSpan), travel: 0 };
+    stage.lockView(true);
+    actions.select(object);
+    actions.drag(object);
+  }
+
+  function moveGrip(position, rect, now, palmSpan, scaling) {
+    if (!picker.cast(position.x, position.y, rect).intersectPlane(plane, point)) return;
+    const object = grip.object;
+    const elapsed = now - grip.lastAt;
+    const travel = grip.depth.update(palmSpan, elapsed, scaling);
+    point.add(offset);
+    // Bound height and depth independently so hitting the height ceiling cannot block a push or pull.
+    point.y = clamp(point.y, MIN_HEIGHT, MAX_HEIGHT);
+    const scale = RADIUS / Math.max(RADIUS, Math.hypot(point.x, point.z));
+    point.x *= scale;
+    point.z *= scale;
+    const along = point.dot(forward);
+    const halfChord = Math.sqrt(Math.max(0, RADIUS ** 2 - point.x ** 2 - point.z ** 2 + along ** 2));
+    grip.travel = clamp(travel, -along - halfChord, -along + halfChord);
+    point.addScaledVector(forward, grip.travel);
+    moveObject(object, point.x, point.y, point.z, elapsed / 1000);
+    grip.lastAt = now;
+    grip.position = position;
+  }
+
+  function gripPosition(primary, other, position, rect, aspect) {
+    if (!other) {
+      if (scaleStart) {
+        grip.shiftX = grip.position.x - position.x;
+        grip.shiftY = grip.position.y - position.y;
+        scaleStart = null;
+      }
+      return { x: position.x + grip.shiftX, y: position.y + grip.shiftY };
+    }
+    const { center, separation, angle } = handPair(primary, other, aspect);
+    const midpoint = screenPoint(center, rect);
+    if (scaleStart?.id !== other.id) {
+      scaleStart = { id: other.id, separation: Math.max(minSeparation, separation), size: grip.object.size,
+        angle: separation >= minSeparation ? angle : null, shiftX: grip.position.x - midpoint.x, shiftY: grip.position.y - midpoint.y };
+    }
+    grip.object.size = clamp(scaleStart.size * Math.max(minSeparation, separation) / scaleStart.separation, .65, 1.8);
+    if (separation >= minSeparation && scaleStart.angle !== null) {
+      const delta = T.MathUtils.euclideanModulo(angle - scaleStart.angle + Math.PI, TAU) - Math.PI;
+      const rotation = grip.object.rotation + clamp(delta, -.25, .25);
+      grip.object.rotation = T.MathUtils.euclideanModulo(rotation + Math.PI, TAU) - Math.PI;
+    }
+    scaleStart.angle = separation >= minSeparation ? angle : null;
+    return { x: midpoint.x + scaleStart.shiftX, y: midpoint.y + scaleStart.shiftY };
+  }
+
+  function moveView(pair, rect) {
+    const position = screenPoint(pair.center, rect);
+    const separation = Math.max(minSeparation, pair.separation);
+    if (viewGrip.interrupted) {
+      viewGrip.position = position;
+      viewGrip.separation = separation;
+      viewGrip.interrupted = false;
+      return position;
+    }
+    const dx = position.x - viewGrip.position.x;
+    const dy = position.y - viewGrip.position.y;
+    if (Math.hypot(dx, dy) > 2) {
+      stage.orbit(clamp(dx * .75, -35, 35), clamp(dy * .75, -35, 35));
+      viewGrip.position = position;
+    }
+    const spread = Math.log(separation / viewGrip.separation);
+    if (Math.abs(spread) > .018) {
+      stage.zoom(clamp(-spread * 710, -65, 65));
+      viewGrip.separation = separation;
+    }
+    return position;
+  }
+
+  function showWireframes(hands, resolved, rect, aspect, phase) {
+    if (!feedback.showHands?.()) return;
+    const mapped = hands.map(track => {
+      const position = resolved.find(aim => aim.hand === track)?.position ?? screenPoint(track.tip, rect);
+      return { track, position: { x: position.x - rect.left, y: position.y - rect.top }, primary: track.id === primaryId, phase };
+    });
+    wireframeFrame = { hands: mapped, rect, aspect };
+  }
+
+  function pluck(stroke, rect, now) {
+    const from = screenPoint(stroke.from, rect);
+    const to = screenPoint(stroke.to, rect);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy);
+    if (length < 14) return;
+    const samples = Math.min(60, Math.ceil(length / 6));
+    for (let i = 1; i <= samples; i++) {
+      const fraction = i / samples;
+      const hit = targetAt({ x: from.x + dx * fraction, y: from.y + dy * fraction }, rect, false);
+      if (!hit || now - (pluckTimes.get(hit) ?? -Infinity) < 320) continue;
+      pluckTimes.set(hit, now);
+      const strength = clamp(.30 + (stroke.speed - 1.45) * .26, .30, 1);
+      impulse.set(dx, -dy, 0).normalize().applyQuaternion(camera.quaternion);
+      hit.springVelocity.addScaledVector(impulse, 2 + 7 * strength).clampLength(0, 10);
+      actions.play(hit, strength, 'pluck');
+    }
+  }
+
+  return {
+    get held() { return grip?.object ?? null; },
+    reset() {
+      clear();
+      gestures.clear();
+      lastHandled = -Infinity;
+    },
+    useMouse(force) {
+      if ((grip || viewGrip) && !force) return false;
+      mouseUntil = performance.now() + 700;
+      if (active) feedback.state('Mouse active · Move your hand to resume.');
+      clear();
+      return true;
+    },
+    frame(now) {
+      if (!active) return;
+      const track = gestures.tracks.find(hand => hand.id === primaryId);
+      if (!track || now - track.seenAt > LOST_AFTER) {
+        clear();
+        feedback.detections?.([]);
+        feedback.state('Show an open hand to the camera.');
+        return;
+      }
+      if (viewGrip && !viewGrip.ids.every(id => gestures.tracks.some(hand => hand.id === id && now - hand.seenAt <= LOST_AFTER))) {
+        viewGrip = null;
+        feedback.cursor(null);
+        feedback.state('Pinch with both hands in empty space to move the view.');
+      }
+      if (wireframeFrame) {
+        const { hands, rect, aspect } = wireframeFrame;
+        const visible = hands
+          .filter(hand => now - hand.track.seenAt <= LOST_AFTER)
+          .map(hand => ({ ...hand, confidence: clamp((LOST_AFTER - (now - hand.track.seenAt)) / 95, 0, 1) }));
+        feedback.hands(visible, aspect, rect);
+      }
+    },
+    read(results, now, aspect) {
+      const hands = gestures.update(results.multiHandLandmarks ?? [], results.multiHandedness ?? [], now, aspect);
+      const fresh = hands.filter(hand => hand.seenAt === now);
+      feedback.detections?.(fresh);
+      if (now < mouseUntil || actions.mouseBusy()) return;
+      if (now <= lastHandled) return;
+      lastHandled = now;
+      const tool = actions.tool();
+      if (tool === 'arrange' && !grip && !viewGrip) {
+        const beat = clap.update(fresh, now, aspect);
+        if (beat) {
+          actions.clap?.(beat);
+          clapFeedbackUntil = now + 950;
+          aims.clear();
+          actions.hover(null);
+          feedback.state('Clap · Beat added');
+          return;
+        }
+      } else {
+        clap.reset();
+      }
+      if (!hands.length) {
+        clear();
+        feedback.state('Show an open hand to the camera.');
+        return;
+      }
+      if (!fresh.length) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 8 || rect.height < 8) return;
+      if (tool !== 'arrange' && hands.some(hand => hand.id === primaryId && hand.seenAt !== now)) return;
+      for (const id of aims.keys()) {
+        if (!hands.some(hand => hand.id === id)) aims.delete(id);
+      }
+      if (grip) {
+        const owner = hands.find(hand => hand.id === grip.id);
+        if (owner?.pinching && owner.seenAt !== now) return;
+        if (!owner?.pinching) release();
+      }
+      const transport = playback.update(fresh, Boolean(grip || viewGrip || hands.some(hand => hand.pinching)), now);
+      if (transport) {
+        const hand = transport.hand;
+        active = true;
+        primaryId = hand.id;
+        aims.clear();
+        actions.hover(null);
+        feedback.cursor(screenPoint(hand.tip, rect), 'transport', hand.tip, hand.id);
+        showWireframes(hands, [], rect, aspect, 'transport');
+        feedback.state(transport.message);
+        return;
+      }
+      const resolved = fresh.map(hand => resolveAim(hand, rect, tool, now, aspect));
+      let current = resolved.find(entry => entry.hand.id === (grip?.id ?? primaryId)) ?? resolved[0];
+      active = true;
+      primaryId = current.hand.id;
+
+      if (viewGrip) {
+        const pair = viewGrip.ids.map(id => hands.find(hand => hand.id === id));
+        if (tool !== 'arrange' || !pair.every(hand => hand?.pinching)) viewGrip = null;
+        else if (pair.some(hand => hand.seenAt !== now)) {
+          viewGrip.interrupted = true;
+          return;
+        }
+      } else if (!grip && tool === 'arrange' && resolved.length === 2 &&
+          resolved.some(entry => entry.startedPinch) && resolved.every(entry =>
+            entry.hand.pinching && entry.empty && pointOverCanvas(entry.position.x, entry.position.y))) {
+        const pair = handPair(fresh[0], fresh[1], aspect);
+        if (pair.separation >= minSeparation) {
+          viewGrip = { ids: fresh.map(hand => hand.id), position: screenPoint(pair.center, rect), separation: pair.separation };
+        }
+      }
+      if (viewGrip) {
+        const pair = handPair(fresh[0], fresh[1], aspect);
+        actions.hover(null);
+        feedback.cursor(moveView(pair, rect), 'orbit', pair.center);
+        showWireframes(hands, resolved, rect, aspect, 'orbit');
+        feedback.state('View · Move both hands to orbit · Spread to zoom');
+        return;
+      }
+
+      if (!grip && tool === 'arrange') {
+        const wantsGrab = entry => entry.startedPinch && entry.target;
+        const choice = wantsGrab(current) ? current : resolved.find(wantsGrab);
+        if (choice) {
+          grab(choice, rect, now);
+        }
+        current = choice ?? (current.target ? current : resolved.find(entry => entry.target)) ?? current;
+        primaryId = current.hand.id;
+      }
+      const { hand: primary, target, aimPoint, position, startedPinch } = current;
+      if (tool === 'touch' && target && startedPinch) actions.play(target, .86, 'touch');
+      if (grip) {
+        const second = hands.find(hand => hand !== primary && hand.pinching && now - hand.seenAt <= LOST_AFTER);
+        if (!second || second.seenAt === now) {
+          moveGrip(gripPosition(primary, second, position, rect, aspect), rect, now, primary.palmSpan, Boolean(second));
+        }
+        actions.changed();
+      }
+      if (tool === 'pluck' && primary.swipe) pluck(primary.swipe, rect, now);
+      actions.hover(target);
+      const phase = grip ? 'held' : target ? 'aim' : 'point';
+      feedback.cursor(position, phase, aimPoint, primary.id);
+      showWireframes(hands, resolved, rect, aspect, phase);
+      if (grip) {
+        const depthHint = grip.travel < -.18 ? 'Closer' : grip.travel > .18 ? 'Farther' : 'Move your hand toward or away from the camera';
+        feedback.state(scaleStart ? 'Two-hand hold · Spread to resize · Twist to turn' : `Holding ${target.instrument.name} · ${depthHint}`);
+      } else {
+        feedback.state(now < clapFeedbackUntil ? 'Clap · Beat added' : target ? `Aiming at ${target.instrument.name}` : tool === 'arrange' ?
+          (fresh.length === 2 ? 'Clap for a beat · Pinch over empty space to orbit.' : 'Point at an instrument.') : 'Point at an instrument.');
+      }
+    },
+  };
+}

@@ -68,5 +68,15 @@
     "tags": "3D SCENE / THREE.JS",
     "three": "0.180.0",
     "source": "https://github.com/JeremyLiang10/creative-coding-portfolio/tree/main/sketches/the-forest-gate"
+  },
+  {
+    "id": "spatial-orchestra",
+    "slug": "spatial-orchestra",
+    "title": "Spatial Orchestra",
+    "originalName": "Spatial Orchestra V2",
+    "description": "Arrange floating instruments above a virtual record player and hear what happens when they move together.",
+    "tags": "3D SOUND / HAND TRACKING",
+    "three": "0.160.1",
+    "source": "https://github.com/JeremyLiang10/creative-coding-portfolio/tree/main/sketches/spatial-orchestra"
   }
 ]

@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { HandGestures, LOST_AFTER } from '../src/hand-gestures.js';
+
+function landmarks(palm, finger, ratio) {
+  // 0.16 hand-height gives a stable palm measurement at aspect 1.
+  const points = Array.from({ length: 21 }, () => ({ x: palm, y: .64 }));
+  points[9].y -= .16;
+  points[8] = { x: finger, y: .40 };
+  points[4] = { x: finger + ratio * .16, y: .40 };
+  return points;
+}
+
+function tracker() {
+  const gestures = new HandGestures();
+  const labels = [{ label: 'Right' }];
+  return (now, palm, tip, ratio) => gestures.update(
+    palm === undefined ? [] : [landmarks(palm, tip, ratio)], labels, now, 1,
+  )[0];
+}
+
+test('finger curl does not move aim before or during pinch', () => {
+  const update = tracker();
+  const aim = update(0, .50, .54, .8).tip.x;
+  assert.equal(update(40, .50, .48, .49).tip.x, aim);
+  const pinch = update(80, .50, .40, .2);
+  assert(pinch.pinching && !pinch.wasPinching);
+  assert.equal(pinch.tip.x, aim);
+  assert.equal(update(120, .50, .34, .2).tip.x, aim);
+});
+
+test('moving the closed hand drives the cursor through the palm', () => {
+  const update = tracker();
+  const aim = update(0, .5, .52, .8).tip.x;
+  update(40, .5, .42, .2);
+  const moved = update(80, .40, .16, .2);
+  assert(moved.pinching);
+  assert(moved.tip.x > aim + .025 && moved.tip.x < aim + .07);
+  const movedX = moved.tip.x;
+  const steady = update(120, .40, .80, .2);
+  assert(steady.tip.x > movedX && steady.tip.x < aim + .10);
+});
+
+test('release starts from the held cursor and suppresses a false swipe', () => {
+  const update = tracker();
+  update(0, .50, .52, .8);
+  update(40, .50, .42, .2);
+  const held = update(80, .43, .4, .2).tip.x;
+  const opened = update(120, .43, .66, .65);
+  assert.equal(opened.tip.x, held);
+  assert.equal(opened.swipe, null);
+  const settling = update(160, .43, .66, .65);
+  assert(settling.tip.x < held && settling.tip.x > .34);
+  assert.equal(settling.swipe, null);
+  for (let now = 200; now <= 280; now += 40) update(now, .43, .66, .65);
+  assert(update(320, .34, .47, .65).swipe, 'a confirmed open-hand swipe works again');
+});
+
+test('a near-pinch that stays open resumes pointing', () => {
+  const update = tracker();
+  const start = update(0, .50, .52, .8).tip.x;
+  update(40, .50, .45, .5);
+  assert.equal(update(120, .50, .42, .5).tip.x, start);
+  const resumed = update(174, .50, .42, .5);
+  assert(!resumed.pinching && resumed.tip.x > start);
+});
+
+test('a hand returning already pinched does not count as a new grab', () => {
+  const update = tracker();
+  const first = update(0, .50, .52, .8).id;
+  update(40, .50, .44, .2);
+  assert.equal(update(40 + LOST_AFTER + 1), undefined);
+  const again = update(40 + LOST_AFTER + 2, .50, .44, .2);
+  assert.notEqual(again.id, first);
+  assert(again.pinching && again.wasPinching);
+});
+
+test('small jitter stays inside the dead zone', () => {
+  const update = tracker();
+  const aim = update(0, .5, .52, .8).tip.x;
+  for (let n = 1; n < 10; n++) assert.equal(update(n * 40, .5, .52 + (n % 2 ? .004 : -.004), .8).tip.x, aim);
+});
+
+test('an isolated fingertip jump does not move or trigger the cursor', () => {
+  const update = tracker();
+  const aim = update(0, .5, .52, .8).tip.x;
+  const spike = update(40, .5, .39, .8);
+  assert.equal(spike.tip.x, aim);
+  assert.equal(spike.swipe, null);
+  assert.equal(update(80, .5, .52, .8).tip.x, aim);
+  assert.equal(update(120, .5, .36, .8).tip.x, aim);
+  const confirmed = update(160, .5, .35, .8);
+  assert(confirmed.tip.x > aim + .06);
+});

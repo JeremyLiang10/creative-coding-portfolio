@@ -1,6 +1,6 @@
 # Yuming Liang — Creative Coding I
 
-A static coursework portfolio for p5.js sketches and a Three.js scene.
+A static coursework portfolio for p5.js and Three.js projects.
 
 ## View
 
@@ -16,10 +16,10 @@ Open `http://localhost:8000/sketches/the-forest-gate/` to preview The Forest Gat
 ## Files
 
 - `index.html`: gallery, descriptions, and project links
-- `projects/`: seven static project detail pages
+- `projects/`: eight static project detail pages
 - `style.css`: dark responsive layout
 - `images/`: project covers and runtime screenshots
-- `sketches/`: seven independent sketches and collage assets
+- `sketches/`: eight independent sketches and their assets
 - `vendor/`: matching p5.js runtimes
 - `projects.json`: project metadata and original source links
 - `PROJECT-INVENTORY.md`: provenance and integration changes
@@ -37,3 +37,7 @@ Layout reference: https://languel.github.io/portfolio-example/ (implemented inde
 ## Fog Glass classroom addition
 
 Fog Glass includes the English classroom interface, camera hand tracking, three wiping tools, and slow-moving water droplets. Camera access is delegated by the project iframe; a standalone link is provided as an alternative. Its cover is an illustration, not a screenshot. See `sketches/fog-glass/README.md` for interaction, dependency provenance, and current verification limits.
+
+## Spatial Orchestra
+
+Open the [project page](projects/spatial-orchestra.html) or the [standalone sketch](sketches/spatial-orchestra/). See [the sketch README](sketches/spatial-orchestra/README.md) for controls and audio sample credits.
