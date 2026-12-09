@@ -16,6 +16,7 @@ const aimDrift = 26;
 const closeWindow = 500;
 const closePalmTravel = .10;
 const minSeparation = .07;
+const viewPinchWindow = 260;
 const aimOffsets = [
   [7, 0], [-7, 0], [0, 7], [0, -7], [5, 5], [-5, 5], [5, -5], [-5, -5],
   [12, 0], [-12, 0], [0, 12], [0, -12], [8, 8], [-8, 8], [8, -8], [-8, -8],
@@ -55,6 +56,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
   const impulse = new T.Vector3();
   const pluckTimes = new WeakMap();
   const aims = new Map();
+  const emptyPinches = new Map();
   let lastHandled = -Infinity;
   let mouseUntil = -Infinity;
   let active = false;
@@ -65,8 +67,9 @@ export function bindHandInput(stage, actions, picker, feedback) {
   let wireframeFrame = null;
   let clapFeedbackUntil = -Infinity;
 
-  function release() {
+  function release(place = false) {
     if (!grip) return;
+    if (place) actions.place(grip.object);
     grip = null;
     scaleStart = null;
     stage.lockView(false);
@@ -83,6 +86,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
     active = false;
     primaryId = null;
     aims.clear();
+    emptyPinches.clear();
     viewGrip = null;
     feedback.cursor(null);
     wireframeFrame = null;
@@ -147,7 +151,8 @@ export function bindHandInput(stage, actions, picker, feedback) {
     offset.copy(object.position).sub(point);
     // Depth follows the floor to preserve the object's pitch.
     forward.set(normal.x, 0, normal.z).normalize();
-    grip = { id: hand.id, object, position, shiftX: 0, shiftY: 0, lastAt: now,
+    emptyPinches.clear();
+    grip = { id: hand.id, object, position, shiftX: 0, shiftY: 0, startedAt: now, lastAt: now,
       depth: createGripDepth(hand.palmSpan), travel: 0 };
     stage.lockView(true);
     actions.select(object);
@@ -220,6 +225,25 @@ export function bindHandInput(stage, actions, picker, feedback) {
       viewGrip.separation = separation;
     }
     return position;
+  }
+
+  function startView(resolved, rect, now, aspect) {
+    for (const [id, at] of emptyPinches) {
+      if (now - at > viewPinchWindow || !resolved.some(entry => entry.hand.id === id)) emptyPinches.delete(id);
+    }
+    for (const entry of resolved) {
+      const { hand, position, empty, startedPinch } = entry;
+      if (!hand.pinching || hand.pendingPinch || !empty || !pointOverCanvas(position.x, position.y)) {
+        emptyPinches.delete(hand.id);
+      } else if (startedPinch) {
+        emptyPinches.set(hand.id, now);
+      }
+    }
+    if (resolved.length !== 2 || resolved.some(entry => !emptyPinches.has(entry.hand.id))) return;
+    const pair = handPair(resolved[0].hand, resolved[1].hand, aspect);
+    if (pair.separation < minSeparation) return;
+    viewGrip = { ids: resolved.map(entry => entry.hand.id), position: screenPoint(pair.center, rect), separation: pair.separation };
+    emptyPinches.clear();
   }
 
   function showWireframes(hands, resolved, rect, aspect, phase) {
@@ -301,6 +325,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
           actions.clap?.(beat);
           clapFeedbackUntil = now + 950;
           aims.clear();
+          emptyPinches.clear();
           actions.hover(null);
           feedback.state('Clap · Beat added');
           return;
@@ -323,7 +348,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
       if (grip) {
         const owner = hands.find(hand => hand.id === grip.id);
         if (owner?.pinching && owner.seenAt !== now) return;
-        if (!owner?.pinching) release();
+        if (!owner?.pinching) release(owner?.seenAt === now);
       }
       const busyGesture = Boolean(grip || viewGrip || hands.some(hand => hand.pinching));
       const changingObjects = edit.update(fresh, busyGesture || tool !== 'arrange' || hands.some(hand => hand.playbackPose), actions.selection?.(), now);
@@ -334,6 +359,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
         active = true;
         primaryId = hand.id;
         aims.clear();
+        emptyPinches.clear();
         actions.hover(null);
         feedback.cursor(screenPoint(hand.tip, rect), 'transport', hand.tip, hand.id);
         showWireframes(hands, [], rect, aspect, 'transport');
@@ -352,13 +378,10 @@ export function bindHandInput(stage, actions, picker, feedback) {
           viewGrip.interrupted = true;
           return;
         }
-      } else if (!grip && tool === 'arrange' && resolved.length === 2 &&
-          resolved.some(entry => entry.startedPinch) && resolved.every(entry =>
-            entry.hand.pinching && !entry.hand.pendingPinch && entry.empty && pointOverCanvas(entry.position.x, entry.position.y))) {
-        const pair = handPair(fresh[0], fresh[1], aspect);
-        if (pair.separation >= minSeparation) {
-          viewGrip = { ids: fresh.map(hand => hand.id), position: screenPoint(pair.center, rect), separation: pair.separation };
-        }
+      } else if (!grip && tool === 'arrange') {
+        startView(resolved, rect, now, aspect);
+      } else {
+        emptyPinches.clear();
       }
       if (viewGrip) {
         const pair = handPair(fresh[0], fresh[1], aspect);
@@ -381,7 +404,8 @@ export function bindHandInput(stage, actions, picker, feedback) {
       const { hand: primary, target, aimPoint, position, startedPinch } = current;
       if (tool === 'touch' && target && startedPinch) actions.play(target, .86, 'touch');
       if (grip) {
-        const second = hands.find(hand => hand !== primary && hand.pinching && now - hand.seenAt <= LOST_AFTER);
+        const second = hands.find(hand => hand !== primary && hand.pinching && hand.pinchedAt >= grip.startedAt &&
+          now - hand.seenAt <= LOST_AFTER);
         if (!primary.pendingPinch && (!second || (second.seenAt === now && !second.pendingPinch))) {
           moveGrip(gripPosition(primary, second, position, rect, aspect), rect, now, primary.palmSpan, Boolean(second));
         }

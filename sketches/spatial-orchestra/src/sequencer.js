@@ -12,6 +12,7 @@ export class Sequencer {
   mode = null;
   next = 0;
   step = 0;
+  tick = 0;
   last = -1;
   cues = [];
 
@@ -31,6 +32,7 @@ export class Sequencer {
     this.mode = mode;
     this.next = this.audio.time + (checkpoint ? Math.max(.055, checkpoint.wait * this.interval) : .055);
     this.step = checkpoint?.step ?? 0;
+    this.tick = 0;
     this.last = -1;
     this.cues.length = 0;
   }
@@ -53,6 +55,7 @@ export class Sequencer {
     if (this.next < now) {
       const missed = Math.ceil((now - this.next) / this.interval);
       this.step = (this.step + missed) % STEPS;
+      this.tick += missed;
       this.next += missed * this.interval;
     }
     if (this.next <= now + .045) {
@@ -66,15 +69,16 @@ export class Sequencer {
         if (!due) continue;
         const strength = countGain * (step % 4 === 0 ? 1 : .77);
         const timing = this.audio.play(object, strength, this.next, this.mode);
-        if (timing) this.cues.push({ object, strength, timing });
+        if (timing) this.cues.push({ object, strength, timing, tick: this.tick });
       }
       this.last = this.next;
       this.next += this.interval;
       this.step = (step + 1) % STEPS;
+      this.tick++;
     }
     while (this.cues.length && this.cues[0].timing.start <= now) {
-      const { object, strength, timing } = this.cues.shift();
-      strikeObject(object, strength, this.mode, timing);
+      const { object, strength, timing, tick } = this.cues.shift();
+      strikeObject(object, strength, this.mode, timing, this.mode === 'sequencer' ? tick : null);
     }
     if (this.mode !== 'sequencer') return null;
     if (this.last < 0) return this.step / STEPS;

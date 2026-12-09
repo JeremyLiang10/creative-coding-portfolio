@@ -2,6 +2,7 @@ import * as T from '../vendor/three.module.min.js';
 
 export const TAU = Math.PI * 2;
 export const STEPS = 16;
+export const GUIDE_INNER_RADIUS = .75;
 export const RADIUS = 5.35;
 export const MAX_OBJECTS = 24;
 export const MIN_HEIGHT = .52;
@@ -14,6 +15,24 @@ const names = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B�
 export function orbitStep(object) {
   const { x, z } = object.position;
   return (Math.round(Math.atan2(z, x) / TAU * STEPS) + STEPS) % STEPS;
+}
+
+export function stepAngle(step) {
+  return step / STEPS * TAU;
+}
+
+export function snapToStep(position) {
+  const { x, z } = position;
+  const radius = Math.hypot(x, z);
+  if (radius < GUIDE_INNER_RADIUS) return null;
+  const step = orbitStep({ position });
+  const angle = stepAngle(step);
+  const snapX = Math.cos(angle) * radius;
+  const snapZ = Math.sin(angle) * radius;
+  // Keep a free-placement gap between adjacent guides, even near the center.
+  const reach = Math.min(.27, radius * .12);
+  if (Math.hypot(snapX - x, snapZ - z) > reach) return null;
+  return { step, x: snapX, z: snapZ };
 }
 
 export function pitchFor(object) {

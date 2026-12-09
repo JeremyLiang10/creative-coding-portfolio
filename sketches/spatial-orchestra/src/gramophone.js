@@ -2,6 +2,7 @@ import * as T from '../vendor/three.module.min.js';
 import { TAU } from './spatial.js';
 
 const recordRadius = 5.71;
+const recordAngularSpeed = TAU / 4;
 
 function roundedRect(width, depth, radius) {
   const x = width / 2;
@@ -55,6 +56,15 @@ function recordTexture() {
       circle(r);
       ctx.stroke();
     }
+    // An asymmetric ink mark near the edge makes the record's rotation readable.
+    ctx.strokeStyle = '#814323';
+    ctx.lineCap = 'round';
+    for (const [radius, start, end, width] of [[480, .16, .90, 19], [480, .99, 1.13, 13], [454, .21, .84, 4]]) {
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, start, end);
+      ctx.stroke();
+    }
     ctx.fillStyle = '#a56739';
     circle(164);
     ctx.fill();
@@ -64,6 +74,11 @@ function recordTexture() {
       circle(r);
       ctx.stroke();
     }
+    ctx.beginPath();
+    ctx.strokeStyle = '#f4d7a0';
+    ctx.lineWidth = 9;
+    ctx.arc(0, 0, 125, .18, .83);
+    ctx.stroke();
   });
 }
 
@@ -189,5 +204,5 @@ export function createGramophone(scene) {
   mesh(new T.BoxGeometry(.17, .008, .021), brassLight, 6.71, .106, 3.70).rotation.y = .42;
   cylinder(.034, .08, brassLight, 6.88, -.112, 2.96, base, 16);
 
-  return { spin(dt) { record.rotation.y -= dt * .31; } };
+  return { spin(dt) { record.rotation.y = (record.rotation.y - dt * recordAngularSpeed) % TAU; } };
 }

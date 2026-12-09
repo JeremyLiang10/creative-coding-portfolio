@@ -8,10 +8,13 @@ In the project directory, run `python3 serve.py` and open [Spatial Orchestra](ht
 
 ## Play
 
-- The project opens in **Arrange** with **Ambient** selected. Ambient shares a sixteenth-note clock across all instruments. Height quantizes pitch to C-major pentatonic notes, size sets volume, rotation changes the filter, and faster movement adds modulation.
-- Bring any two different instruments close to reveal their shared outline. Select one of them to see the combination’s name. Each of the 15 combinations has its own outline and voice. Either instrument's note can pulse and sound the new shape. When both notes overlap, multiplying their signals adds another layer. The effect fades with distance. Edit the combinations in `src/fusion-recipes.js`.
-- **Performance → Arrange** lets you place instruments silently. **Touch** plays on click. **Pluck** plays when an unpressed cursor crosses an instrument quickly. The speed controls intensity and the object springs back after the hit.
-- **Start sequencer** in Performance enables the rotating playhead. The object's angle determines its step in a 16-step bar. **Space** toggles the sequencer in Performance when focus is outside the controls.
+- The project opens in **Performance → Arrange**. Click **Enable sound** or **Play sequencer** to start the rotating playhead. Moving an instrument around the record changes its step in a 16-step loop.
+- Drag with the mouse or pinch with your hand to place an instrument freely. Near a colored beat line, the line highlights and the instrument snaps onto it on release. Its height and distance from the center stay the same. Hide **Guides** to turn off snapping.
+- Select an instrument in **Performance → Arrange** to read what it plays. **Hear this sound** pauses the sequencer and plays one note from that instrument. Select **Play sequencer** to listen to the arrangement again.
+- **Ambient** shares a sixteenth-note clock across all instruments. Height quantizes pitch to C-major pentatonic notes, size sets volume, rotation changes the filter, and faster movement adds modulation.
+- Bring two different instruments close to reveal their shared outline. Select one to see the combination’s name and its timing relationship. In the sequencer, two notes on the same step fuse as they play together. One or two steps apart, the earlier note sends a wave and the later note answers with a softer fusion voice. Farther apart in time, each keeps its own sound. This works across the end of the loop. The effect fades with spatial distance.
+- In **Arrange**, pause the sequencer to place instruments in silence. **Touch** plays on click. **Pluck** plays when an unpressed cursor crosses an instrument quickly. The speed controls intensity and the object springs back after the hit.
+- **Space** toggles the sequencer in Performance when focus is outside the controls.
 - Point at an instrument to see its edges change color. A selection in Arrange remains highlighted while you move the pointer away.
 - Drag in Arrange to move on the horizontal plane. **Shift + drag** changes height. Select an instrument to adjust its height, size, and rotation or remove it. **Delete** removes the selection and **Esc** returns to Arrange.
 - Right-drag to orbit, scroll to zoom, or use **Top view**. **Guides** hides the orbital grid and **Reset** restores the starter arrangement.

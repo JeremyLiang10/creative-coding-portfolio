@@ -1,14 +1,19 @@
 import { MAX_HEIGHT, MAX_OBJECTS, MIN_HEIGHT, noteName, orbitStep, pitchFor, STEPS } from './spatial.js';
 
 const byId = id => document.getElementById(id);
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
 
 export function bindUI(actions) {
   const controls = {
     ambient: byId('ambient'), performance: byId('performance'), sequence: byId('sequence'),
     arrange: byId('arrange'), touch: byId('touch'), pluck: byId('pluck'),
     pitch: byId('pitch'), step: byId('step'), selection: byId('selection'),
+    description: byId('instrument-description'), preview: byId('preview-note'),
     height: byId('height'), size: byId('size'), rotation: byId('rotation'),
-    audio: byId('audio'), fusionName: byId('fusion-name'), inspector: byId('inspector'),
+    audio: byId('audio'), inspector: byId('inspector'),
+    pairTitle: byId('pair-title'), pairTiming: byId('pair-timing'), pairEffect: byId('pair-effect'),
     count: byId('count'), hint: byId('hint'),
   };
   const addButtons = [...document.querySelectorAll('[data-type]')];
@@ -17,6 +22,7 @@ export function bindUI(actions) {
   for (const tool of ['arrange', 'touch', 'pluck']) controls[tool].onclick = () => actions.tool(tool);
   controls.audio.onclick = actions.audio;
   controls.sequence.onclick = actions.sequence;
+  controls.preview.onclick = actions.preview;
   byId('remove').onclick = actions.remove;
   byId('reset').onclick = actions.reset;
   const topView = byId('view');
@@ -62,12 +68,15 @@ export function bindUI(actions) {
       for (const key of ['ambient', 'performance']) controls[key].setAttribute('aria-pressed', mode === key);
       for (const key of ['arrange', 'touch', 'pluck']) controls[key].setAttribute('aria-pressed', tool === key);
       for (const key of ['touch', 'pluck', 'sequence']) controls[key].hidden = mode === 'ambient';
-      controls.sequence.setAttribute('aria-pressed', sequence);
-      controls.sequence.textContent = sequence ? 'Stop sequencer' : 'Start sequencer';
+      const sequencing = mode === 'performance' && sequence && audio;
+      controls.sequence.setAttribute('aria-pressed', sequencing);
+      controls.sequence.textContent = sequencing ? 'Pause sequencer' : 'Play sequencer';
+      controls.preview.hidden = mode !== 'performance';
       controls.audio.textContent = audio ? 'Mute sound' : 'Enable sound';
       controls.audio.setAttribute('aria-pressed', audio);
       controls.hint.textContent = {
-        arrange: 'Drag to move · Shift + drag to lift · Right-drag to orbit · Scroll to zoom',
+        arrange: mode === 'performance' ? 'Select an instrument to hear it · Move it around the record to change when it plays'
+          : 'Drag to move · Shift + drag to lift · Right-drag to orbit · Scroll to zoom',
         touch: 'Click a shape to play it · Right-drag to orbit · Esc to arrange',
         pluck: 'Sweep across a shape without pressing · Right-drag to orbit · Esc to arrange',
       }[tool];
@@ -76,17 +85,19 @@ export function bindUI(actions) {
       controls.inspector.hidden = !object || tool !== 'arrange';
       if (!object) return;
       controls.selection.textContent = `${object.instrument.name} · ${object.instrument.sound}`;
+      setText(controls.description, object.instrument.description);
       controls.pitch.textContent = object.type === 'drum' && object.position.y >= 2.35 ? 'Noise hit' : noteName(pitchFor(object));
       controls.step.textContent = `Step ${orbitStep(object) + 1} of ${STEPS}`;
       controls.height.value = object.position.y;
       controls.size.value = object.size;
       controls.rotation.value = object.rotation;
     },
-    fusion(name) {
-      const text = name ?? '';
-      if (controls.fusionName.textContent === text) return;
-      controls.fusionName.textContent = text;
-      controls.fusionName.hidden = !name;
+    fusion(pair) {
+      if (controls.inspector.hidden) return;
+      setText(controls.pairTitle, pair ? `With ${pair.other}` : 'Play a pair');
+      setText(controls.pairTiming, pair?.timing ?? 'Move a different instrument close to this one.');
+      setText(controls.pairEffect, pair?.effect ?? '');
+      controls.pairEffect.hidden = !pair?.effect;
     },
     count(count) {
       controls.count.textContent = `${count} ${count === 1 ? 'object' : 'objects'}`;

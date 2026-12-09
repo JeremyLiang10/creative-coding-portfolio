@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
-import { clamp, pitchFor, RADIUS, TAU } from './spatial.js';
+import { clamp, orbitStep, pitchFor, RADIUS, STEPS, TAU } from './spatial.js';
 import { waveStyles } from './sound-visuals.js';
 import { createWaveStroke, updateWaveStroke } from './wave-stroke.js';
 import { fusionRecipe } from './fusion-recipes.js';
@@ -10,6 +10,13 @@ const fullStrength = .65;
 const maxPairs = 3;
 const segments = 48;
 const driveCurve = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(14 * (i / 512 - 1)));
+
+function sequenceRelation(a, b) {
+  const gap = (orbitStep(b) - orbitStep(a) + STEPS) % STEPS;
+  if (gap <= 2) return { leader: 0, gap };
+  if (STEPS - gap <= 2) return { leader: 1, gap: STEPS - gap };
+  return null;
+}
 
 export function findInterferencePairs(objects, focused) {
   const candidates = [];
@@ -80,14 +87,17 @@ function createMixer(audio, a, b, recipe, blendLevel) {
   };
 }
 
-function playFusion(audio, pair, source) {
+const fusionLevel = strength => .82 * strength ** .72;
+
+function playFusion(audio, pair, source, response = false) {
   const { recipe, strength, a, b, voices } = pair;
   if (voices.size >= 4) return;
   const context = audio.context;
-  const start = audio.time + .006;
+  // Let the instruments' attacks speak first, then bring in the shared tone.
+  const start = audio.time + (response ? .08 : .052);
   if (!pair.voiceOutput) {
     pair.voiceOutput = context.createGain();
-    pair.voiceOutput.gain.value = pair.blendLevel * strength ** 1.2;
+    pair.voiceOutput.gain.value = fusionLevel(strength);
     pair.voiceOutput.connect(audio.master);
   }
   const oscillator = context.createOscillator();
@@ -98,10 +108,12 @@ function playFusion(audio, pair, source) {
   const filter = context.createBiquadFilter();
   filter.frequency.value = recipe.filter;
   const volume = context.createGain();
-  const peak = recipe.wave === 'square' ? .064 : .105;
+  const peak = (recipe.wave === 'square' ? .118 : .196) * (response ? .76 : 1);
+  const tail = recipe.tail * (response ? .84 : 1);
   volume.gain.setValueAtTime(.0001, start);
-  volume.gain.exponentialRampToValueAtTime(peak, start + .012);
-  volume.gain.exponentialRampToValueAtTime(.0001, start + recipe.tail);
+  volume.gain.linearRampToValueAtTime(peak, start + .026);
+  volume.gain.exponentialRampToValueAtTime(peak * .48, start + tail * .42);
+  volume.gain.exponentialRampToValueAtTime(.0001, start + tail);
   const pan = context.createStereoPanner();
   pan.pan.value = clamp((a.position.x + b.position.x) / (2 * RADIUS), -.86, .86);
   oscillator.connect(filter).connect(volume).connect(pan).connect(pair.voiceOutput);
@@ -117,13 +129,64 @@ function playFusion(audio, pair, source) {
   voices.add(stop);
   oscillator.onended = dispose;
   oscillator.start(start);
-  oscillator.stop(start + recipe.tail + .02);
+  oscillator.stop(start + tail + .02);
 }
 
 function observeStrike(pair, object, index) {
   const previous = pair.strikes[index];
   pair.strikes[index] = object.visual.strikes;
-  return previous !== pair.strikes[index];
+  return previous !== pair.strikes[index] && object.visual.strikeKind !== 'preview';
+}
+
+function describePair(pair, focused, relation, timeline) {
+  const other = focused === pair.a ? pair.b : pair.a;
+  const { recipe } = pair;
+  const tone = { sine: 'soft', triangle: 'mellow', square: 'buzzy' }[recipe.wave];
+  const length = recipe.tail >= .55 ? 'lingering' : 'short';
+  let shape = recipe.aspect < .75 ? 'an oval wave' : 'a ring';
+  if (recipe.loop) shape = 'two loops';
+  else if (recipe.dent && recipe.lobes > 2) shape = `a ${recipe.lobes}-petal wave`;
+  else if (recipe.sides) shape = `a ${recipe.sides}-sided wave`;
+  else if (recipe.dent) shape = 'a two-lobed wave';
+  let timing = 'Either note can trigger the shared sound and shape.';
+  if (timeline) {
+    if (!relation) timing = 'Three or more steps apart: each plays on its own.';
+    else if (!relation.gap) timing = 'Same step: both notes play and the pair adds a shared sound.';
+    else {
+      const leader = relation.leader === 0 ? pair.a : pair.b;
+      const follower = leader === pair.a ? pair.b : pair.a;
+      const steps = relation.gap === 1 ? '1 step' : '2 steps';
+      timing = `${leader.instrument.name} sends a wave. ${follower.instrument.name} answers ${steps} later.`;
+    }
+  }
+  const effect = timeline && !relation ? null : `${recipe.name} creates ${shape} and a ${length}, ${tone} tone.`;
+  return { other: other.instrument.name, timing, effect };
+}
+
+function sequenceReaction(pair, relation, played, interval) {
+  if (pair.relation?.gap !== relation?.gap || pair.relation?.leader !== relation?.leader) {
+    pair.callTick = null;
+    pair.transit = null;
+    pair.relation = relation;
+  }
+  if (!relation) return null;
+  const { a, b } = pair;
+  const ticks = [a.visual.sequenceTick, b.visual.sequenceTick];
+  if (!relation.gap) {
+    if (!(played[0] || played[1]) || !Number.isInteger(ticks[0]) || ticks[0] !== ticks[1]) return null;
+    pair.transit = { side: null, age: 0, duration: .27 };
+    return pitchFor(a) <= pitchFor(b) ? a : b;
+  }
+  const { leader, gap } = relation;
+  const follower = 1 - leader;
+  if (played[leader] && Number.isInteger(ticks[leader])) {
+    pair.callTick = ticks[leader];
+    pair.transit = { side: leader, age: 0, duration: interval * gap };
+  }
+  if (!played[follower] || pair.callTick === null || ticks[follower] !== pair.callTick + gap) return null;
+  pair.callTick = null;
+  pair.transit = { side: follower, age: 0, duration: .32 };
+  return follower ? b : a;
 }
 
 export function createWaveInterference(stage, audio) {
@@ -153,10 +216,10 @@ export function createWaveInterference(stage, audio) {
     pairs.delete(key);
   }
 
-  function draw(pair, now, reduceMotion, dt) {
+  function draw(pair, now, reduceMotion, dt, sequencing) {
     const { a, b, strength, lines, recipe } = pair;
-    const aEnergy = a.soundEnergy ?? 0;
-    const bEnergy = b.soundEnergy ?? 0;
+    const aEnergy = a.visual.strikeKind === 'preview' ? 0 : (a.soundEnergy ?? 0);
+    const bEnergy = b.visual.strikeKind === 'preview' ? 0 : (b.soundEnergy ?? 0);
     const overlap = Math.sqrt(aEnergy * bEnergy);
     const wave = reduceMotion ? 0 : now * .003;
     const distance = a.position.distanceTo(b.position);
@@ -171,17 +234,24 @@ export function createWaveInterference(stage, audio) {
     if (normal.lengthSq() < .01) normal.copy(axisUp);
 
     const amplitude = strength * (reduceMotion ? .22 : .40);
+    const transit = pair.transit;
+    const travel = transit ? clamp(transit.age / transit.duration, 0, 1) : 1;
     for (let side = 0; side < 2; side++) {
       const line = lines[side];
       const positions = line.userData.points;
-      const energy = side ? bEnergy : aEnergy;
+      const passing = sequencing && travel < 1 && (transit.side === null || transit.side === side);
+      const energy = sequencing ? (passing ? 1 - travel * .42 : 0) : side ? bEnergy : aEnergy;
       const style = waveStyles[(side ? b : a).type];
       line.visible = strength > .015 && energy > .025;
       line.material.opacity = style.opacity * Math.min(1, strength * (.35 + .85 * energy));
       if (!line.visible) continue;
+      const start = side ? b.position : a.position;
+      const end = passing && transit.side !== null ? (side ? a.position : b.position) : midpoint;
+      const length = passing && !reduceMotion ? .34 : 1;
+      const offset = passing && !reduceMotion ? travel * (1 - length) : 0;
       for (let i = 0; i <= segments; i++) {
         const t = i / segments;
-        point.copy(side ? b.position : a.position).lerp(midpoint, t);
+        point.copy(start).lerp(end, offset + t * length);
         const cycles = side ? bCycles : aCycles;
         point.addScaledVector(normal, Math.sin((t * cycles - wave) * TAU) * Math.sin(t * Math.PI) * energy * amplitude);
         positions.setXYZ(i, point.x, point.y, point.z);
@@ -189,6 +259,7 @@ export function createWaveInterference(stage, audio) {
       updateWaveStroke(line, view);
     }
 
+    if (transit) transit.age += dt;
     pair.ripple += dt;
     const age = clamp(pair.ripple / .68, 0, 1);
     const pulse = Math.max(aEnergy, bEnergy);
@@ -200,7 +271,8 @@ export function createWaveInterference(stage, audio) {
       const size = .37 + .28 * strength + (reduceMotion ? 0 : pulse * .25);
       const radius = size + (core ? 0 : reduceMotion ? .13 : age * .52);
       line.visible = strength > .025 && (core || age < 1);
-      line.material.opacity = Math.min(.95, strength * (core ? .72 + pulse * .48 + overlap * .20 : (1 - age) * .79));
+      const coreOpacity = sequencing ? .28 + (1 - age) * .96 : .72 + pulse * .48 + overlap * .20;
+      line.material.opacity = Math.min(.95, strength * (core ? coreOpacity : (1 - age) * .79));
       if (!line.visible) continue;
       for (let i = 0; i <= segments; i++) {
         const angle = (i % segments) / segments * TAU;
@@ -217,7 +289,7 @@ export function createWaveInterference(stage, audio) {
   }
 
   return {
-    update(objects, focused, now, dt, reduceMotion, audible) {
+    update(objects, focused, now, dt, reduceMotion, audible, { timeline = false, sequencing = false, interval = .16, dragging = null } = {}) {
       for (const pair of pairs.values()) pair.target = 0;
       for (const { a, b, recipe, strength } of findInterferencePairs(objects, focused)) {
         const key = `${a.id}:${b.id}`;
@@ -234,6 +306,7 @@ export function createWaveInterference(stage, audio) {
           lines[2].renderOrder = 2;
           stage.scene.add(...lines);
           pair = { a, b, recipe, lines, strength: 0, mixer: null, ripple: Infinity, voiceOutput: null,
+            relation: null, callTick: null, transit: null,
             strikes: [a.visual.strikes, b.visual.strikes], voices: new Set(),
             blendLevel: isSampleInstrument(a.type) || isSampleInstrument(b.type) ? .45 : 1 };
           pairs.set(key, pair);
@@ -250,21 +323,28 @@ export function createWaveInterference(stage, audio) {
         }
         const aSignal = a.audio?.level;
         const bSignal = b.audio?.level;
-        if (pair.mixer && (pair.mixer.a !== aSignal || pair.mixer.b !== bSignal)) disposeMixer(pair);
-        if (!pair.mixer && target && audible && audio.running && aSignal && bSignal) {
+        const relation = timeline || sequencing ? sequenceRelation(a, b) : null;
+        const ready = target > .06 && dragging !== a && dragging !== b;
+        const mix = !sequencing || (ready && relation?.gap === 0);
+        if (pair.mixer && (!mix || pair.mixer.a !== aSignal || pair.mixer.b !== bSignal)) disposeMixer(pair);
+        if (!pair.mixer && mix && target && audible && audio.running && aSignal && bSignal) {
           pair.mixer = createMixer(audio, aSignal, bSignal, pair.recipe, pair.blendLevel);
         }
         pair.mixer?.update(pair.strength, (a.position.x + b.position.x) / 2,
           clamp((pitchFor(a) + pitchFor(b) - 84) / 60, 0, 1));
-        pair.voiceOutput?.gain.setTargetAtTime(pair.blendLevel * pair.strength ** 1.2, audio.time, .055);
-        const aPlayed = observeStrike(pair, a, 0);
-        const bPlayed = observeStrike(pair, b, 1);
-        if ((aPlayed || bPlayed) && target > .06) {
+        pair.voiceOutput?.gain.setTargetAtTime(fusionLevel(pair.strength), audio.time, .055);
+        const played = [observeStrike(pair, a, 0), observeStrike(pair, b, 1)];
+        const source = sequencing
+          ? sequenceReaction(pair, ready ? relation : null, played, interval)
+          : target > .06 && (played[0] ? a : played[1] ? b : null);
+        if (source) {
           pair.ripple = 0;
-          if (audible && audio.running && pair.strength > .13) playFusion(audio, pair, aPlayed ? a : b);
+          if (audible && audio.running) playFusion(audio, pair, source, sequencing && relation.gap > 0);
         }
-        draw(pair, now, reduceMotion, dt);
-        if (target > .06 && (focused === a || focused === b)) focusedFusion = pair.recipe.name;
+        draw(pair, now, reduceMotion, dt, sequencing);
+        if (target > .06 && (focused === a || focused === b)) {
+          focusedFusion = describePair(pair, focused, relation, timeline);
+        }
       }
       return focusedFusion;
     },

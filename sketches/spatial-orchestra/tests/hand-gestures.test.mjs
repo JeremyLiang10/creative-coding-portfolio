@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { HandGestures, LOST_AFTER } from '../src/hand-gestures.js';
 
-function landmarks(palm, finger, ratio) {
+function landmarks(palm, finger, ratio, depth = 0) {
   // 0.16 hand-height gives a stable palm measurement at aspect 1.
   const points = Array.from({ length: 21 }, () => ({ x: palm, y: .64 }));
   points[9].y -= .16;
-  points[8] = { x: finger, y: .40 };
-  points[4] = { x: finger + ratio * .16, y: .40 };
+  points[8] = { x: finger, y: .40, z: 0 };
+  points[4] = { x: finger + ratio * .16, y: .40, z: depth };
   return points;
 }
 
 function tracker() {
   const gestures = new HandGestures();
   const labels = [{ label: 'Right' }];
-  return (now, palm, tip, ratio) => gestures.update(
-    palm === undefined ? [] : [landmarks(palm, tip, ratio)], labels, now, 1,
+  return (now, palm, tip, ratio, depth) => gestures.update(
+    palm === undefined ? [] : [landmarks(palm, tip, ratio, depth)], labels, now, 1,
   )[0];
 }
 
@@ -23,15 +23,17 @@ test('finger curl does not move aim before or during pinch', () => {
   const update = tracker();
   const aim = update(0, .50, .54, .8).tip.x;
   assert.equal(update(40, .50, .48, .49).tip.x, aim);
-  const pinch = update(80, .50, .40, .2);
+  assert(!update(80, .50, .40, .2).pinching);
+  const pinch = update(120, .50, .40, .2);
   assert(pinch.pinching && !pinch.wasPinching);
   assert.equal(pinch.tip.x, aim);
-  assert.equal(update(120, .50, .34, .2).tip.x, aim);
+  assert.equal(update(160, .50, .34, .2).tip.x, aim);
 });
 
 test('moving the closed hand drives the cursor through the palm', () => {
   const update = tracker();
   const aim = update(0, .5, .52, .8).tip.x;
+  update(20, .5, .42, .2);
   update(40, .5, .42, .2);
   const moved = update(80, .40, .16, .2);
   assert(moved.pinching);
@@ -44,6 +46,7 @@ test('moving the closed hand drives the cursor through the palm', () => {
 test('release starts from the held cursor and suppresses a false swipe', () => {
   const update = tracker();
   update(0, .50, .52, .8);
+  update(20, .50, .42, .2);
   update(40, .50, .42, .2);
   const held = update(80, .43, .4, .2).tip.x;
   const occluded = update(120, .43, .66, .65);
@@ -73,6 +76,30 @@ test('a loose pinch confirms across two frames and ignores single-frame release 
   assert(!update(320, .5, .44, .61).pinching);
 });
 
+test('one false close reading and fingertips overlapping only on screen cannot start a pinch', () => {
+  const update = tracker();
+  update(0, .5, .52, .8);
+  assert(!update(40, .5, .44, .15).pinching);
+  assert(!update(80, .5, .52, .8).pinching);
+  for (let now = 120; now <= 240; now += 40) {
+    assert(!update(now, .5, .44, .15, .07).pinching);
+  }
+  assert(!update(280, .5, .44, .15, .01).pinching);
+  assert(update(320, .5, .44, .15, .01).pinching);
+});
+
+test('reordering two detections does not give the held track to the other hand', () => {
+  const gestures = new HandGestures();
+  const [left, right] = gestures.update([landmarks(.40, .40, .8), landmarks(.58, .58, .8)], [], 0, 1);
+  const frame = [landmarks(.47, .47, .8), landmarks(.39, .39, .2)];
+  gestures.update(frame, [], 40, 1);
+  gestures.update(frame, [], 80, 1);
+  assert(left.pinching);
+  assert(!right.pinching);
+  assert.equal(left.wrist.x, 1 - .39);
+  assert.equal(right.wrist.x, 1 - .47);
+});
+
 test('a near-pinch that stays open resumes pointing', () => {
   const update = tracker();
   const start = update(0, .50, .52, .8).tip.x;
@@ -90,6 +117,16 @@ test('a hand returning already pinched does not count as a new grab', () => {
   const again = update(40 + LOST_AFTER + 2, .50, .44, .2);
   assert.notEqual(again.id, first);
   assert(again.pinching && again.wasPinching);
+});
+
+test('a partly closed hand must visibly open before it can start a pinch', () => {
+  const update = tracker();
+  assert(!update(0, .50, .52, .42).pinching);
+  assert(!update(40, .50, .52, .20).pinching);
+  assert(!update(80, .50, .52, .20).pinching);
+  update(120, .50, .52, .80);
+  assert(!update(160, .50, .52, .20).pinching);
+  assert(update(200, .50, .52, .20).pinching);
 });
 
 test('small jitter stays inside the dead zone', () => {

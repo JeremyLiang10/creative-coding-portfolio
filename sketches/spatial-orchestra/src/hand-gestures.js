@@ -1,9 +1,9 @@
 import { isPlaybackPose } from './playback-gesture.js';
 import { editPose } from './edit-gesture.js';
 
-const GRAB_ON = .40;
+const GRAB_ON = .36;
 const GRAB_OFF = .52;
-const CLEAR_PINCH = .24;
+const NEW_HAND_COST = .23;
 const AIM_PAUSE_RATIO = .55;
 const AIM_PAUSE_MS = 110;
 const RELEASE_BLEND_MS = 155;
@@ -72,12 +72,35 @@ const distance = (a, b, aspect = 1) => Math.hypot((a.x - b.x) * aspect, a.y - b.
 
 function updatePinch(track, ratio, newTrack) {
   const wasPinching = track.pinching;
+  if (ratio >= GRAB_OFF) track.pinchReady = true;
   if (newTrack) return ratio < GRAB_ON;
-  const crossing = wasPinching ? ratio >= GRAB_OFF : ratio < GRAB_ON;
-  const confirmed = crossing && (track.pendingPinch || (!wasPinching && ratio < CLEAR_PINCH));
-  // A loose pinch and any release need two consecutive frames. A clear pinch can start immediately.
+  const crossing = wasPinching ? ratio >= GRAB_OFF : track.pinchReady && ratio < GRAB_ON;
+  const confirmed = crossing && track.pendingPinch;
+  // A single bad estimate must not start or release a gesture.
   track.pendingPinch = crossing && !confirmed;
   return confirmed ? !wasPinching : wasPinching;
+}
+
+function matchHands(detections, tracks, aspect) {
+  const choices = detections.map(({ wrist, label }) => [
+    { track: null, cost: NEW_HAND_COST },
+    ...tracks.map(track => ({
+      track,
+      cost: distance(wrist, track.wrist, aspect) + (label && track.label && track.label !== label ? .065 : 0),
+    })).filter(choice => choice.cost < NEW_HAND_COST),
+  ]);
+  if (!choices.length) return [];
+  let best = [];
+  let cost = Infinity;
+  // Match both wrists together so the first reported hand cannot steal the other hand's track.
+  for (const first of choices[0]) {
+    for (const second of choices[1] ?? [{ track: null, cost: 0 }]) {
+      if ((first.track && first.track === second.track) || first.cost + second.cost >= cost) continue;
+      best = [first.track, second.track];
+      cost = first.cost + second.cost;
+    }
+  }
+  return best;
 }
 
 export class HandGestures {
@@ -95,26 +118,20 @@ export class HandGestures {
     const unused = new Set(this.tracks);
     for (const track of this.tracks) track.swipe = null;
 
-    const next = landmarks.slice(0, 2).map((raw, index) => {
-      const label = handedness[index]?.label;
+    const detections = landmarks.slice(0, 2).map((raw, index) => {
       const points = raw.map(({ x, y }) => ({ x: 1 - x, y }));
-      const wrist = points[0];
-      let track;
-      let bestDistance = .23;
-      for (const candidate of unused) {
-        const separation = distance(wrist, candidate.wrist, aspect);
-        const score = separation + (label && candidate.label !== label ? .065 : 0);
-        if (score >= bestDistance || now - candidate.seenAt > LOST_AFTER) continue;
-        track = candidate;
-        bestDistance = score;
-      }
+      return { raw, points, wrist: points[0], label: handedness[index]?.label };
+    });
+    const matches = matchHands(detections, this.tracks.filter(track => now - track.seenAt <= LOST_AFTER), aspect);
+    const next = detections.map(({ raw, points, wrist, label }, index) => {
+      let track = matches[index];
       if (!track) {
         track = {
           id: ++this.serial, label, points, wrist, tip: points[INDEX_TIP], rawTip: points[INDEX_TIP],
           seenAt: now, pinching: false, wasPinching: true, lastSwipe: -Infinity, swipe: null,
           palm: palmCenter(points), finger: points[INDEX_TIP], pendingTip: null,
           pinchRatio: 0, gripAnchor: null, aimPauseAt: null, releasedAt: -Infinity,
-          samples: 0,
+          samples: 0, pinchReady: false, pinchedAt: -Infinity,
         };
       }
       const newTrack = !unused.delete(track);
@@ -130,8 +147,12 @@ export class HandGestures {
       const palmWidth = distance(points[5], points[17], aspect);
       const palmSpan = Math.hypot(palmLength, palmWidth) / Math.SQRT2;
       track.palmSpan = palmSpan >= .018 ? palmSpan : null;
-      const ratio = distance(rawTip, points[THUMB_TIP], aspect) / Math.max(.025, palmLength, palmWidth);
+      const depth = raw[INDEX_TIP].z - raw[THUMB_TIP].z;
+      const gap = Math.hypot(distance(rawTip, points[THUMB_TIP], aspect), Number.isFinite(depth) ? depth * aspect : 0);
+      const ratio = gap / Math.max(.025, palmLength, palmWidth);
       track.pinching = updatePinch(track, ratio, newTrack);
+      if (!track.pinching) track.pinchedAt = -Infinity;
+      else if (!track.wasPinching) track.pinchedAt = now;
       const wasPlaybackPose = track.playbackPose;
       const wasEditPose = track.editPose;
       track.playbackPose = !track.pinching && isPlaybackPose(points, aspect, palmLength);

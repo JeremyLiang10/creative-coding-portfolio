@@ -131,6 +131,7 @@ export function bindInteraction(stage, actions, picker) {
       const hit = pick(event.clientX, event.clientY, canvas.getBoundingClientRect());
       if (hit === press.object) actions.play(hit, .86, 'touch');
     }
+    if (press.kind === 'drag' && press.moved) actions.place(press.object);
     endPress();
     if (event.pointerType === 'mouse') {
       actions.hover(pick(event.clientX, event.clientY, canvas.getBoundingClientRect()));

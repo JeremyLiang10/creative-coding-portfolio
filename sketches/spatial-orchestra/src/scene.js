@@ -1,13 +1,12 @@
 import * as T from '../vendor/three.module.min.js';
-import { TAU, clamp } from './spatial.js';
+import { GUIDE_INNER_RADIUS, STEPS, TAU, clamp, stepAngle } from './spatial.js';
 import { createGramophone } from './gramophone.js';
 
 // The original stage, guide rings, camera controls and rotating beam.
 export function createStage(stage) {
   const RMIN = 1.15,
     RMAX = 5.25,
-    RINGS = 8,
-    STEPS = 16;
+    RINGS = 8;
   const scene = new T.Scene();
   scene.background = new T.Color(0x080e14);
   scene.fog = new T.FogExp2(0x080e14, 0.024);
@@ -81,27 +80,35 @@ export function createStage(stage) {
   }
   grid.add(circle(5.65, 0.02, 0xa3bac7, 0.44));
   grid.add(circle(0.72, 0.02, 0x7ba1b1, 0.45));
-  for (let i = 0; i < STEPS; i++) {
-    let a = (i / STEPS) * TAU,
-      c = Math.cos(a),
-      s = Math.sin(a);
-    grid.add(
-      line(
-        [
-          new T.Vector3(c * 0.75, 0.02, s * 0.75),
-          new T.Vector3(c * 5.65, 0.02, s * 5.65),
-        ],
-        0x7795a5,
-        i % 4 === 0 ? 0.32 : 0.11,
-      ),
-    );
+  const beatColors = [0x2459a0, 0x854698, 0x157a72, 0xa24f33];
+  const stepGuides = Array.from({ length: STEPS }, (_, step) => {
+    const group = new T.Group();
+    group.name = `Beat guide ${step + 1}`;
+    group.rotation.y = -stepAngle(step);
+    const downbeat = step % 4 === 0;
+    const color = beatColors[Math.floor(step / 4)];
+    const guide = line([
+      new T.Vector3(GUIDE_INNER_RADIUS, .023, 0),
+      new T.Vector3(5.65, .023, 0),
+    ], color, downbeat ? .47 : .26);
     const tick = new T.Mesh(
-      new T.SphereGeometry(i % 4 === 0 ? 0.045 : 0.025, 8, 8),
-      new T.MeshBasicMaterial({ color: i % 4 === 0 ? 0x8faab8 : 0x426071 }),
+      new T.BoxGeometry(downbeat ? .44 : .27, .01, downbeat ? .13 : .10),
+      new T.MeshBasicMaterial({ color, toneMapped: false }),
     );
-    tick.position.set(c * 5.65, 0.04, s * 5.65);
-    grid.add(tick);
-  }
+    tick.position.set(5.43, .031, 0);
+    const end = 5.65;
+    const highlight = new T.Mesh(
+      new T.BoxGeometry(end - GUIDE_INNER_RADIUS, .01, .075),
+      new T.MeshBasicMaterial({ color, opacity: .8, transparent: true, toneMapped: false, depthWrite: false }),
+    );
+    highlight.position.set((end + GUIDE_INNER_RADIUS) / 2, .04, 0);
+    highlight.name = 'Snap preview';
+    highlight.visible = false;
+    group.add(guide, tick, highlight);
+    grid.add(group);
+    return highlight;
+  });
+  let highlightedStep = null;
   // Soft glow texture used on the center and instrument halos.
   const glowCanvas = document.createElement('canvas');
   glowCanvas.width = 128;
@@ -242,6 +249,12 @@ export function createStage(stage) {
     },
     setGuides(visible) {
       grid.visible = visible;
+    },
+    highlightStep(step) {
+      if (highlightedStep === step) return;
+      if (highlightedStep !== null) stepGuides[highlightedStep].visible = false;
+      if (step !== null) stepGuides[step].visible = true;
+      highlightedStep = step;
     },
     render(dt, phase, spinning, reduceMotion = false) {
       sweep.visible = phase !== null;

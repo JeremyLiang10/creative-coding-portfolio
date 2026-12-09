@@ -5,7 +5,7 @@ import { bindInteraction } from './interaction.js';
 import { createStage } from './scene.js';
 import { Sequencer } from './sequencer.js';
 import { animateObject, createSoundObject, disposeObject, instruments, moveObject, originalArrangement } from './sound-objects.js';
-import { createRelationships, MAX_OBJECTS, TAU } from './spatial.js';
+import { createRelationships, MAX_OBJECTS, snapToStep, TAU } from './spatial.js';
 import { createWaveInterference } from './wave-interference.js';
 import { bindUI } from './ui.js';
 import { clearSoundVisual, strikeObject } from './sound-visuals.js';
@@ -29,9 +29,11 @@ function start() {
   let lastInstrument = 'keys';
   let hovered = null;
   let dragging = null;
-  let mode = 'ambient';
+  let dragOrigin = null;
+  let guidesVisible = true;
+  let mode = 'performance';
   let tool = 'arrange';
-  let looping = false;
+  let looping = true;
   let ambientPaused = false;
   let playbackPosition = null;
   let audible = false;
@@ -45,6 +47,13 @@ function start() {
   function select(object) {
     selected = object;
     ui.inspect(selected, tool);
+  }
+
+  function placement() {
+    if (!guidesVisible || mode !== 'performance' || !dragging) return null;
+    const { x, z } = dragging.position;
+    if (Math.hypot(x - dragOrigin.x, z - dragOrigin.z) < .08) return null;
+    return snapToStep(dragging.position);
   }
 
   function create(type, x, y, z) {
@@ -151,27 +160,40 @@ function start() {
       handInput.reset();
       interaction.reset();
       mode = next;
-      looping = false;
+      looping = next === 'performance';
       ambientPaused = false;
       playbackPosition = null;
       restart();
     },
     tool: setTool,
+    async preview() {
+      const object = selected;
+      if (!object || mode !== 'performance') return;
+      if (looping && audible) togglePlayback();
+      if (!audible) {
+        looping = false;
+        await enableSound();
+      }
+      if (!audible || mode !== 'performance' || selected !== object) return;
+      const timing = audio.play(object, .86, audio.time, 'preview');
+      if (timing) strikeObject(object, .86, 'preview', timing);
+    },
     view(next) {
       handInput.reset();
       const view = stage.toggleView(next);
       handInput.setFirstPerson(view === 'first');
       return view;
     },
-    guides: stage.setGuides,
+    guides(visible) {
+      guidesVisible = visible;
+      stage.setGuides(visible);
+    },
     tempo: bpm => clock.setTempo(bpm),
     sequence() {
       if (audible) togglePlayback();
-      else if (mode === 'ambient') void enableSound();
       else {
-        looping = !looping;
-        restart();
-        if (looping) void enableSound();
+        if (mode === 'performance') looping = true;
+        void enableSound();
       }
     },
     audio() {
@@ -208,7 +230,6 @@ function start() {
       console.warn(cause);
       error.textContent = 'Sound could not start. Click Enable sound to try again.';
       error.hidden = false;
-      looping = false;
       refresh();
     } finally {
       unlocking = false;
@@ -238,7 +259,15 @@ function start() {
     hover: object => { hovered = object; },
     drag(object) {
       dragging = object;
+      dragOrigin = object ? { x: object.position.x, z: object.position.z } : null;
       if (object && clock.mode === 'sequencer') clock.cancel(object);
+    },
+    place(object) {
+      if (object !== dragging) return;
+      const target = placement();
+      if (!target) return;
+      moveObject(object, target.x, object.position.y, target.z, .10);
+      ui.inspect(selected, tool);
     },
     changed: () => ui.inspect(selected, tool),
     play(object, strength, kind) {
@@ -274,8 +303,11 @@ function start() {
     for (const object of objects) {
       animateObject(object, dt, now, stage.camera, editing === object, hovered === object, reducedMotion.matches, handInput.held === object);
     }
-    ui.fusion(interference.update(objects, selected, now, dt, reducedMotion.matches, audible));
-    stage.render(dt, phase, Boolean(clock.mode) && audio.running && !reducedMotion.matches, reducedMotion.matches);
+    ui.fusion(interference.update(objects, selected, now, dt, reducedMotion.matches, audible, {
+      timeline: mode === 'performance', sequencing: clock.mode === 'sequencer', interval: clock.interval, dragging,
+    }));
+    stage.highlightStep(placement()?.step ?? null);
+    stage.render(dt, phase, Boolean(clock.mode) && audio.running, reducedMotion.matches);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

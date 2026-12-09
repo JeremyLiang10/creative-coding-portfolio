@@ -43,11 +43,16 @@ button[aria-pressed="true"] { color: var(--accent); background: #24413f; border-
 input { accent-color: var(--accent); margin: 0; cursor: pointer; }
 #tempo { width: 66px; }
 #tools { left: 30px; top: 128px; display: flex; align-items: center; gap: 8px; }
-#inspector { top: 86px; right: 30px; width: 178px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
+#inspector { top: 86px; right: 30px; width: 208px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
 h2 { font-size: 13px; margin: 0 0 6px; font-weight: 650; }
 .readouts { display: flex; gap: 12px; margin-bottom: 10px; }
 .readouts, #inspector label { color: var(--dim); font-size: 11px; }
-#fusion-name { color: var(--accent); font-size: 11px; margin: 0 0 8px; }
+#instrument-description, #pair-info p { color: var(--dim); font-size: 11px; margin: 0 0 6px; }
+#preview-note { width: 100%; margin-bottom: 10px; padding: 6px; font-size: 11px; }
+#pair-info { padding: 8px 0 5px; border-top: 1px solid var(--line); }
+#pair-info h3 { color: var(--accent); font-size: 11px; margin: 0 0 4px; }
+#pair-info #pair-effect { color: var(--ink); }
+.sound-controls summary { color: var(--dim); cursor: pointer; font-size: 11px; }
 #inspector label { display: grid; grid-template-columns: 52px 1fr; align-items: center; gap: 4px; min-height: 25px; }
 #inspector input { width: 100%; min-width: 0; }
 #remove { width: 100%; margin-top: 9px; font-size: 11px; padding: 6px; }
@@ -81,7 +86,7 @@ footer { bottom: 18px; left: 0; right: 0; display: grid; justify-items: center; 
   #tempo { width: 40px; }
   #tempo-control { gap: 3px; padding-inline: 5px; }
   #bpm { min-width: 43px; font-size: 10px; }
-  #inspector { width: 146px; padding: 8px; top: 194px; }
+  #inspector { width: 164px; padding: 8px; top: 194px; }
   #palette button { padding-inline: 6px; gap: 6px; }
   #palette i { width: 9px; height: 9px; }
   #hint { max-width: calc(100% - 30px); text-align: center; }
@@ -101,10 +106,18 @@ footer { bottom: 18px; left: 0; right: 0; display: grid; justify-items: center; 
 #hand-panel { top: 136px; left: 30px; max-width: 260px; pointer-events: none; }
 #tools:not([hidden]) ~ #hand-panel { top: 179px; }
 #hand-status { margin: 0 0 5px; color: var(--accent); font-size: 11px; text-shadow: 0 1px 3px #040a0e; }
+#hand-status:has(+ #hand-preview:not([hidden])) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.4;
+  height: 2.8em;
+  overflow: hidden;
+}
 #hand-preview { width: fit-content; padding: 3px 7px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); pointer-events: auto; }
 #hand-preview summary { color: var(--dim); cursor: pointer; font-size: 11px; }
 #hand-count:not(:empty)::before { content: ' · '; }
-#hand-count { color: var(--accent); }
+#hand-count { display: inline-block; min-width: 4.5em; color: var(--accent); font-variant-numeric: tabular-nums; }
 #hand-feed {
   position: relative; width: min(222px, 28vw); margin-top: 6px;
   overflow: hidden; border-radius: 5px; pointer-events: none;
@@ -135,5 +148,5 @@ footer { bottom: 18px; left: 0; right: 0; display: grid; justify-items: center; 
   #tools { top: 184px; }
   #hand-panel { top: 184px; }
   #tools:not([hidden]) ~ #hand-panel { top: 235px; }
-  #inspector { top: 235px; }
+  #inspector { top: 235px; max-height: max(96px, calc(100dvh - 345px)); overflow-y: auto; }
 }

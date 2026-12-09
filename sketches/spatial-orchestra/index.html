@@ -18,8 +18,8 @@
     <h1>Spatial Orchestra</h1>
     <div class="mode-controls">
       <div class="switch" role="group" aria-label="Mode">
-        <button id="ambient" aria-pressed="true">Ambient</button>
-        <button id="performance" aria-pressed="false">Performance</button>
+        <button id="ambient" aria-pressed="false">Ambient</button>
+        <button id="performance" aria-pressed="true">Performance</button>
       </div>
       <button id="hands" type="button" aria-pressed="false">Hand tracking</button>
     </div>
@@ -42,10 +42,10 @@
   <div id="tools">
     <div class="switch" role="group" aria-label="Interaction tool">
       <button id="arrange" aria-pressed="true">Arrange</button>
-      <button id="touch" aria-pressed="false" hidden>Touch</button>
-      <button id="pluck" aria-pressed="false" hidden>Pluck</button>
+      <button id="touch" aria-pressed="false">Touch</button>
+      <button id="pluck" aria-pressed="false">Pluck</button>
     </div>
-    <button id="sequence" aria-pressed="false" hidden>Start sequencer</button>
+    <button id="sequence" aria-pressed="false">Play sequencer</button>
   </div>
 
   <div id="hand-panel">
@@ -62,11 +62,20 @@
 
   <aside id="inspector" aria-labelledby="selection" hidden>
     <h2 id="selection"></h2>
+    <p id="instrument-description"></p>
     <div class="readouts"><span id="pitch"></span><span id="step"></span></div>
-    <p id="fusion-name" hidden></p>
-    <label>Height <input id="height" type="range" step=".01"></label>
-    <label>Size <input id="size" type="range" min=".65" max="1.8" step=".01"></label>
-    <label>Rotation <input id="rotation" type="range" min="-3.14" max="3.14" step=".01"></label>
+    <button id="preview-note" type="button">Hear this sound</button>
+    <div id="pair-info">
+      <h3 id="pair-title">Play a pair</h3>
+      <p id="pair-timing">Move a different instrument close to this one.</p>
+      <p id="pair-effect" hidden></p>
+    </div>
+    <details class="sound-controls">
+      <summary>Sound controls</summary>
+      <label>Height <input id="height" type="range" step=".01"></label>
+      <label>Size <input id="size" type="range" min=".65" max="1.8" step=".01"></label>
+      <label>Rotation <input id="rotation" type="range" min="-3.14" max="3.14" step=".01"></label>
+    </details>
     <button id="remove">Remove object</button>
   </aside>
 
@@ -76,7 +85,7 @@
       <button data-type="drum"><i aria-hidden="true"></i><span>Cube<small>Percussion</small></span></button>
       <button data-type="chord"><i aria-hidden="true"></i><span>Crystal<small>Harmony</small></span></button>
       <button data-type="bass"><i aria-hidden="true"></i><span>Triangle<small>Bass</small></span></button>
-      <button data-type="guitar"><i aria-hidden="true"></i><span>Guitar<small>Acoustic</small></span></button>
+      <button data-type="guitar"><i aria-hidden="true"></i><span>Guitar<small>Acoustic strings</small></span></button>
       <button data-type="guzheng"><i aria-hidden="true"></i><span>Guzheng<small>Plucked strings</small></span></button>
     </div>
     <p id="hint"></p>

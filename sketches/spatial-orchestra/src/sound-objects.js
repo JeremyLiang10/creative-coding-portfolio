@@ -4,12 +4,12 @@ import { createInstrumentModel } from './instrument-models.js';
 import { animateSoundVisual, createSoundVisual } from './sound-visuals.js';
 
 export const instruments = {
-  keys: { name: 'Sphere', sound: 'Melody', color: 0x74b9ff, octave: 1, filter: 2600, level: .86, steps: [0, 3, 8, 12] },
-  bass: { name: 'Triangle', sound: 'Bass', color: 0x76e1c3, octave: -1, filter: 630, level: 1, steps: [0, 6, 8, 14] },
-  chord: { name: 'Crystal', sound: 'Harmony', color: 0xc8a5ff, octave: 0, filter: 1450, level: .72, steps: [0, 8] },
-  drum: { name: 'Cube', sound: 'Percussion', color: 0xffb970, octave: -1, filter: 5100, level: .93, steps: [0, 4, 8, 12] },
-  guitar: { name: 'Guitar', sound: 'Acoustic', color: 0xf8a58d, octave: 0, filter: 5700, level: .94, steps: [2, 10] },
-  guzheng: { name: 'Guzheng', sound: 'Plucked strings', color: 0xe9cb88, octave: 0, filter: 6250, level: .89, steps: [1, 5, 11] },
+  keys: { name: 'Sphere', sound: 'Melody', description: 'A bright synth note for the melody.', color: 0x74b9ff, octave: 1, filter: 2600, level: .86, steps: [0, 3, 8, 12] },
+  bass: { name: 'Triangle', sound: 'Bass', description: 'A low synth note for the bass line.', color: 0x76e1c3, octave: -1, filter: 630, level: 1, steps: [0, 6, 8, 14] },
+  chord: { name: 'Crystal', sound: 'Harmony', description: 'A sustained chord that adds harmony.', color: 0xc8a5ff, octave: 0, filter: 1450, level: .72, steps: [0, 8] },
+  drum: { name: 'Cube', sound: 'Percussion', description: 'A short drum hit that marks the rhythm.', color: 0xffb970, octave: -1, filter: 5100, level: .93, steps: [0, 4, 8, 12] },
+  guitar: { name: 'Guitar', sound: 'Acoustic strings', description: 'An acoustic guitar string that rings after a pluck.', color: 0xf8a58d, octave: 0, filter: 5700, level: .94, steps: [2, 10] },
+  guzheng: { name: 'Guzheng', sound: 'Plucked strings', description: 'A bright plucked string from a Chinese zither.', color: 0xe9cb88, octave: 0, filter: 6250, level: .89, steps: [1, 5, 11] },
 };
 
 // Saturated tints retain contrast through the laser's translucent edges.

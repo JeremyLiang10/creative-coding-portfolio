@@ -44,9 +44,11 @@ export function createSoundVisual(type, parent) {
   return { style, pulses, next: 0, strikes: 0 };
 }
 
-export function strikeObject(object, strength, kind, timing) {
+export function strikeObject(object, strength, kind, timing, sequenceTick = null) {
   const effect = object.visual;
   effect.strikes++;
+  effect.strikeKind = kind;
+  effect.sequenceTick = sequenceTick;
   const pulse = effect.pulses[effect.next];
   effect.next = (effect.next + 1) % effect.pulses.length;
   pulse.strength = clamp(strength * object.size ** .35, .15, 1);
@@ -58,6 +60,7 @@ export function strikeObject(object, strength, kind, timing) {
 }
 
 export function clearSoundVisual(object) {
+  object.visual.sequenceTick = null;
   for (const pulse of object.visual.pulses) {
     pulse.age = Infinity;
     pulse.group.visible = false;

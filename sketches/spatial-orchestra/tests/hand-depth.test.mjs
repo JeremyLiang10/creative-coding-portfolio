@@ -49,7 +49,7 @@ function handScene(t, pickTarget) {
   globalThis.document = { elementFromPoint: () => canvas };
   t.after(() => { delete globalThis.document; });
   let locked = false;
-  const orbits = [], zooms = [], toggles = [], claps = [], edits = [];
+  const orbits = [], zooms = [], toggles = [], claps = [], edits = [], placed = [];
   let selected = null;
   let objectPresent = true;
   const stage = { camera, canvas, lockView: value => { locked = value; },
@@ -58,6 +58,7 @@ function handScene(t, pickTarget) {
   const actions = {
     mouseBusy: () => false, tool: () => 'arrange', select(value) { selected = value; }, drag() {}, changed() {}, hover() {},
     hasObject: () => objectPresent,
+    place: object => placed.push(object),
     selection: () => selected,
     edit(kind, target) { edits.push({ kind, target }); return 'Edited'; },
     togglePlayback() { toggles.push(true); return 'Playback toggled'; },
@@ -81,7 +82,8 @@ function handScene(t, pickTarget) {
     for (const point of points) point.y -= lift;
     sendFrame([points], interval);
   }
-  return { object, control, send, sendFrame, orbits, zooms, toggles, claps, edits, removeObject: () => { objectPresent = false; },
+  return { object, control, send, sendFrame, orbits, zooms, toggles, claps, edits, placed,
+    removeObject: () => { objectPresent = false; },
     get cursor() { return cursor; }, get detections() { return detections; }, get locked() { return locked; }, get now() { return now; } };
 }
 
@@ -94,6 +96,8 @@ test('moving the hand away pulls the object closer and moving it nearer sends th
   const { object, control, send } = scene;
 
   send(.16, false);
+  send(.16, true);
+  assert.equal(control.held, null);
   send(.16, true);
   assert.equal(control.held, object);
   assert(scene.locked);
@@ -111,14 +115,17 @@ test('moving the hand away pulls the object closer and moving it nearer sends th
   assert.equal(control.held, object);
   send(.19, false);
   assert.equal(control.held, null);
+  assert.deepEqual(scene.placed, [object]);
   assert.equal(scene.locked, false);
   send(.10, false);
   assert(object.position.equals(placed));
 
   send(.10, true);
+  send(.10, true);
   assert.equal(control.held, object);
   control.frame(scene.now + LOST_AFTER + 1);
   assert.equal(control.held, null);
+  assert.deepEqual(scene.placed, [object], 'tracking loss does not place a second time');
   assert.equal(scene.locked, false);
 });
 
@@ -126,6 +133,7 @@ test('small push and pull movements still work at a slow camera cadence', t => {
   const { object, control, send } = handScene(t);
   const slow = { interval: 155 };
   send(.16, false, .5, .8, slow);
+  send(.16, true, .5, .2, slow);
   send(.16, true, .5, .2, slow);
   for (let i = 0; i < 6; i++) send(.1536, true, .5, .2, slow);
   assert.equal(control.held, object);
@@ -138,6 +146,7 @@ test('a dropped hand frame and one false open reading do not flash or drop a hel
   const scene = handScene(t);
   const { control, object, send, sendFrame } = scene;
   send(.16, false);
+  send(.16, true);
   send(.16, true);
   const tracked = scene.detections;
   const before = object.position.clone();
@@ -158,6 +167,7 @@ test('a dropped hand frame and one false open reading do not flash or drop a hel
 test('hitting the height ceiling does not block moving closer or farther', t => {
   const { object, send } = handScene(t);
   send(.16, false);
+  send(.16, true);
   send(.16, true);
   const high = { lift: .22 };
   for (let i = 0; i < 10; i++) send(.16, true, .5, .2, high);
@@ -183,6 +193,7 @@ test('a slowly curling index keeps its original target and the preview marker st
     assert.equal(scene.cursor.phase, 'aim');
   }
   send(.16, true, .33);
+  send(.16, true, .33);
   assert.equal(control.held, object);
   assert.equal(scene.cursor.marker.x, .5);
   assert.equal(scene.cursor.position.x, 400);
@@ -199,6 +210,7 @@ test('opening the hand cancels the previous aim before pointing at another objec
   for (let i = 0; i < 8; i++) send(.16, false, .36);
   assert(scene.cursor.position.x > 470);
   send(.16, true, .31);
+  send(.16, true, .31);
   assert.equal(control.held, neighbor);
 });
 
@@ -212,9 +224,9 @@ test('a brief ray miss before curling does not lose the highlighted instrument',
   assert.equal(scene.cursor.phase, 'aim');
   assert.equal(scene.cursor.position.x, 400);
   send(.16, false, .44, .65);
-  send(.16, false, .42, .39);
+  send(.16, false, .42, .35);
   assert.equal(control.held, null);
-  send(.16, false, .41, .39);
+  send(.16, false, .41, .35);
   assert.equal(control.held, object);
   assert.deepEqual(object.position.toArray(), [0, 2, 0]);
 });
@@ -230,6 +242,7 @@ test('expired and deleted aims cannot start a grab', async t => {
       if (cause === 'deleted') scene.removeObject();
       else for (let i = 0; i < 5; i++) send(.16, false);
       send(.16, true);
+      send(.16, true);
       assert.equal(control.held, null);
       assert.equal(scene.cursor.phase, 'point');
     });
@@ -241,7 +254,9 @@ test('the second tracked hand can grab and both hands can move, scale and turn t
   const { object, control, sendFrame, orbits } = scene;
   sendFrame([handAt(.30, false), handAt(.50, false)]);
   sendFrame([handAt(.30, false), handAt(.50, true)]);
+  sendFrame([handAt(.30, false), handAt(.50, true)]);
   assert.equal(control.held, object);
+  sendFrame([handAt(.30, true), handAt(.50, true)]);
   sendFrame([handAt(.30, true), handAt(.50, true)]);
   for (let i = 0; i < 6; i++) sendFrame([handAt(.25, true), handAt(.55, true)]);
   assert(object.size > 1.4);
@@ -262,7 +277,9 @@ test('two empty pinches orbit and zoom until either hand is opened', t => {
   const { control, sendFrame, orbits, zooms } = scene;
   sendFrame([handAt(.36, false), handAt(.64, false)]);
   sendFrame([handAt(.36, true), handAt(.64, false)]);
+  sendFrame([handAt(.36, true), handAt(.64, false)]);
   assert.equal(scene.cursor.phase, 'point');
+  sendFrame([handAt(.36, true), handAt(.64, true)]);
   sendFrame([handAt(.36, true), handAt(.64, true)]);
   assert.equal(scene.cursor.phase, 'orbit');
   assert.equal(orbits.length, 0);
@@ -277,10 +294,60 @@ test('two empty pinches orbit and zoom until either hand is opened', t => {
   assert.equal(zooms.length, zoomCount);
 });
 
+test('one false pinch frame only highlights the instrument', t => {
+  const { control, send } = handScene(t);
+  send(.16, false);
+  send(.16, true);
+  assert.equal(control.held, null);
+  send(.16, false);
+  assert.equal(control.held, null);
+});
+
+test('an earlier empty pinch or a hand entering already closed cannot start orbit with the other hand', async t => {
+  for (const alreadyClosed of [false, true]) {
+    await t.test(alreadyClosed ? 'closed on entry' : 'first pinch too old', t => {
+      const scene = handScene(t, () => null);
+      const { sendFrame, orbits } = scene;
+      sendFrame([handAt(.36, alreadyClosed), handAt(.64, false)]);
+      for (let i = 0; i < (alreadyClosed ? 2 : 10); i++) sendFrame([handAt(.36, true), handAt(.64, false)]);
+      for (let i = 0; i < 3; i++) sendFrame([handAt(.36, true), handAt(.64, true)]);
+      assert.notEqual(scene.cursor.phase, 'orbit');
+      assert.equal(orbits.length, 0);
+    });
+  }
+});
+
+test('placing an object cannot promote its prior grip or the assisting hand into an orbit', t => {
+  let visible = true;
+  const scene = handScene(t, (x, object) => visible && Math.abs(x - 400) < 18 ? object : null);
+  const { control, object, sendFrame, orbits } = scene;
+  const send = (owner, second) => sendFrame([handAt(.50, owner), handAt(.75, second)]);
+  send(false, false);
+  send(true, false);
+  send(true, false);
+  assert.equal(control.held, object);
+  send(true, true);
+  send(true, true);
+  visible = false;
+  send(false, true);
+  send(false, true);
+  send(true, true);
+  send(true, true);
+  assert.equal(control.held, null);
+  assert.notEqual(scene.cursor.phase, 'orbit');
+  assert.equal(orbits.length, 0);
+  send(false, false);
+  send(false, false);
+  send(true, true);
+  send(true, true);
+  assert.equal(scene.cursor.phase, 'orbit');
+});
+
 test('losing one hand freezes the view and a returning closed hand cannot restart it', t => {
   const scene = handScene(t, () => null);
   const { control, sendFrame, orbits } = scene;
   sendFrame([handAt(.36, false), handAt(.64, false)]);
+  sendFrame([handAt(.36, true), handAt(.64, true)]);
   sendFrame([handAt(.36, true), handAt(.64, true)]);
   assert.equal(scene.cursor.phase, 'orbit');
   for (let i = 0; i < 7; i++) {
@@ -397,6 +464,7 @@ test('thumbs up adds once per hold and thumbs down requires a selected instrumen
   for (let i = 0; i < 15; i++) sendFrame([thumbSign()]);
   assert.deepEqual(edits, [{ kind: 'add', target: null }]);
   for (let i = 0; i < 9; i++) send(.16, false);
+  send(.16, true);
   send(.16, true);
   send(.16, false);
   for (let i = 0; i < 29; i++) sendFrame([thumbSign(true)]);
