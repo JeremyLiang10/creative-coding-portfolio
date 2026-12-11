@@ -2,7 +2,7 @@ import * as T from '../vendor/three.module.min.js';
 import { GUIDE_INNER_RADIUS, STEPS, TAU, clamp, stepAngle } from './spatial.js';
 import { createGramophone } from './gramophone.js';
 
-// The original stage, guide rings, camera controls and rotating beam.
+// The stage, guide rings, camera controls and rotating record.
 export function createStage(stage) {
   const RMIN = 1.15,
     RMAX = 5.25,
@@ -80,7 +80,7 @@ export function createStage(stage) {
   }
   grid.add(circle(5.65, 0.02, 0xa3bac7, 0.44));
   grid.add(circle(0.72, 0.02, 0x7ba1b1, 0.45));
-  const beatColors = [0x2459a0, 0x854698, 0x157a72, 0xa24f33];
+  const beatColors = [0x7caeff, 0xc897fa, 0x5fd9c3, 0xf2a77f];
   const stepGuides = Array.from({ length: STEPS }, (_, step) => {
     const group = new T.Group();
     group.name = `Beat guide ${step + 1}`;
@@ -165,35 +165,6 @@ export function createStage(stage) {
       }),
     ),
   );
-  const sweep = new T.Group();
-  scene.add(sweep);
-  sweep.add(
-    line(
-      [new T.Vector3(0.5, 0.09, 0), new T.Vector3(5.65, 0.09, 0)],
-      0xc4f0e9,
-      0.95,
-    ),
-  );
-  const beam = new T.Mesh(
-    new T.CircleGeometry(5.62, 48, -0.12, 0.12),
-    new T.MeshBasicMaterial({
-      color: 0x8ce6d9,
-      transparent: true,
-      opacity: 0.075,
-      side: T.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  beam.rotation.x = Math.PI / 2;
-  beam.position.y = 0.045;
-  sweep.add(beam);
-  const sweepTip = new T.Mesh(
-    new T.SphereGeometry(0.075, 12, 12),
-    new T.MeshBasicMaterial({ color: 0xc5fff1 }),
-  );
-  sweepTip.position.set(5.65, 0.08, 0);
-  sweep.add(sweepTip);
-
   const clapGeometry = new T.RingGeometry(.967, 1, 90).rotateX(-Math.PI / 2);
   const clapRings = [0xffdd99, 0xff985f].map(color => {
     const ring = new T.Mesh(clapGeometry, new T.MeshBasicMaterial({
@@ -250,18 +221,19 @@ export function createStage(stage) {
     setGuides(visible) {
       grid.visible = visible;
     },
+    deckControls: gramophone.deckControls,
+    setVolume: gramophone.setVolume,
     highlightStep(step) {
       if (highlightedStep === step) return;
       if (highlightedStep !== null) stepGuides[highlightedStep].visible = false;
       if (step !== null) stepGuides[step].visible = true;
       highlightedStep = step;
     },
-    render(dt, phase, spinning, reduceMotion = false) {
-      sweep.visible = phase !== null;
-      if (sweep.visible) sweep.rotation.y = -phase * TAU;
-      if (spinning) gramophone.spin(dt);
+    render(dt, { recordPhase, playing, sequencing, reduceMotion }) {
+      gramophone.setRecordPhase(recordPhase);
+      gramophone.moveTonearm(dt, playing, reduceMotion);
       coreGlow.material.opacity =
-        0.20 + (sweep.visible ? 0.10 * Math.sin(phase * TAU * 4) : 0);
+        0.20 + (sequencing ? 0.10 * Math.sin(recordPhase * TAU * 4) : 0);
       clapAge += dt;
       for (const [i, ring] of clapRings.entries()) {
         const progress = (clapAge - i * .09) / .85;

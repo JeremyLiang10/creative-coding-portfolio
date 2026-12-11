@@ -8,7 +8,9 @@ In the project directory, run `python3 serve.py` and open [Spatial Orchestra](ht
 
 ## Play
 
-- The project opens in **Performance → Arrange**. Click **Enable sound** or **Play sequencer** to start the rotating playhead. Moving an instrument around the record changes its step in a 16-step loop.
+- The project opens in **Performance → Arrange**. Click **Enable sound** or **Play sequencer** to start the loop. The bright end of the highlight on the record's rim marks the current position. Moving an instrument around the record changes its step in the 16-step loop.
+- Adjust the overall volume with the top slider or turn the physical knob clockwise to increase volume and counterclockwise to decrease it. Scroll over the knob for small adjustments. Both controls stay in sync.
+- The record keeps turning with the needle raised. Click the tonearm to lower the needle and begin the loop from the next beat the highlight reaches. Click again to lift it and stop the sound. The tonearm and the playback button control the same loop.
 - Drag with the mouse or pinch with your hand to place an instrument freely. Near a colored beat line, the line highlights and the instrument snaps onto it on release. Its height and distance from the center stay the same. Hide **Guides** to turn off snapping.
 - Select an instrument in **Performance → Arrange** to read what it plays. **Hear this sound** pauses the sequencer and plays one note from that instrument. Select **Play sequencer** to listen to the arrangement again.
 - **Ambient** shares a sixteenth-note clock across all instruments. Height quantizes pitch to C-major pentatonic notes, size sets volume, rotation changes the filter, and faster movement adds modulation.

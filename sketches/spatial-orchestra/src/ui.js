@@ -12,7 +12,7 @@ export function bindUI(actions) {
     pitch: byId('pitch'), step: byId('step'), selection: byId('selection'),
     description: byId('instrument-description'), preview: byId('preview-note'),
     height: byId('height'), size: byId('size'), rotation: byId('rotation'),
-    audio: byId('audio'), inspector: byId('inspector'),
+    audio: byId('audio'), volume: byId('volume'), volumeReadout: byId('volume-readout'), inspector: byId('inspector'),
     pairTitle: byId('pair-title'), pairTiming: byId('pair-timing'), pairEffect: byId('pair-effect'),
     count: byId('count'), hint: byId('hint'),
   };
@@ -40,11 +40,7 @@ export function bindUI(actions) {
     event.currentTarget.setAttribute('aria-pressed', visible);
     actions.guides(visible);
   };
-  byId('tempo').oninput = event => {
-    const bpm = Number(event.target.value);
-    byId('bpm').textContent = `${bpm} BPM`;
-    actions.tempo(bpm);
-  };
+  controls.volume.oninput = event => actions.volume(event.currentTarget.valueAsNumber / 100);
   controls.height.min = MIN_HEIGHT;
   controls.height.max = MAX_HEIGHT;
   for (const key of ['height', 'size', 'rotation']) {
@@ -64,6 +60,12 @@ export function bindUI(actions) {
   });
 
   return {
+    volume(value) {
+      controls.volume.value = value;
+      const percent = `${value}%`;
+      setText(controls.volumeReadout, `Volume ${percent}`);
+      controls.volume.setAttribute('aria-valuetext', percent);
+    },
     state(mode, tool, sequence, audio) {
       for (const key of ['ambient', 'performance']) controls[key].setAttribute('aria-pressed', mode === key);
       for (const key of ['arrange', 'touch', 'pluck']) controls[key].setAttribute('aria-pressed', tool === key);

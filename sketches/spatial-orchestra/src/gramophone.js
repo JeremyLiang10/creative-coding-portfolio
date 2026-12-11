@@ -1,8 +1,7 @@
 import * as T from '../vendor/three.module.min.js';
-import { TAU } from './spatial.js';
+import { TAU, VOLUME_KNOB_SWEEP } from './spatial.js';
 
 const recordRadius = 5.71;
-const recordAngularSpeed = TAU / 4;
 
 function roundedRect(width, depth, radius) {
   const x = width / 2;
@@ -35,7 +34,7 @@ function recordTexture() {
   return canvasTexture(1024, 1024, ctx => {
     ctx.translate(512, 512);
     const gloss = ctx.createConicGradient(.38, 0, 0);
-    for (const [at, color] of [[0, '#dfcdae'], [.18, '#f2e6cc'], [.3, '#e9dbbf'], [.49, '#dfcdae'], [.7, '#f0e3c8'], [.81, '#e8d8bc'], [1, '#dfcdae']]) {
+    for (const [at, color] of [[0, '#101218'], [.18, '#303640'], [.3, '#20252d'], [.49, '#101218'], [.7, '#282d36'], [.81, '#1a1e26'], [1, '#101218']]) {
       gloss.addColorStop(at, color);
     }
     ctx.fillStyle = gloss;
@@ -45,26 +44,29 @@ function recordTexture() {
       ctx.arc(0, 0, radius, 0, TAU);
     };
     for (let r = 148; r < 507; r += 2.7) {
-      ctx.strokeStyle = r % 8 < 3 ? '#704b2c29' : '#fff9e957';
+      ctx.strokeStyle = r % 8 < 3 ? '#00000064' : '#a6b4c838';
       ctx.lineWidth = .8;
       circle(r);
       ctx.stroke();
     }
     for (const r of [181, 269, 372, 479, 505]) {
-      ctx.strokeStyle = '#8d653e35';
+      ctx.strokeStyle = '#a6b4c84a';
       ctx.lineWidth = 1.5;
       circle(r);
       ctx.stroke();
     }
-    // An asymmetric ink mark near the edge makes the record's rotation readable.
-    ctx.strokeStyle = '#814323';
+    // Canvas angle zero maps to step one. The brightest end marks the current beat.
+    const highlightSweep = .72;
+    const highlight = ctx.createConicGradient(-highlightSweep, 0, 0);
+    highlight.addColorStop(0, '#8198b128');
+    highlight.addColorStop(highlightSweep / TAU, '#f2f8ff');
+    highlight.addColorStop(1, '#f2f8ff');
+    ctx.strokeStyle = highlight;
     ctx.lineCap = 'round';
-    for (const [radius, start, end, width] of [[480, .16, .90, 19], [480, .99, 1.13, 13], [454, .21, .84, 4]]) {
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      ctx.arc(0, 0, radius, start, end);
-      ctx.stroke();
-    }
+    ctx.lineWidth = 17;
+    ctx.beginPath();
+    ctx.arc(0, 0, 480, -highlightSweep, 0);
+    ctx.stroke();
     ctx.fillStyle = '#a56739';
     circle(164);
     ctx.fill();
@@ -127,6 +129,7 @@ export function createGramophone(scene) {
   const brassLight = material(0xf1ce88, .27, .35);
   const goldShadow = material(0x8e5d32, .35, .32);
   const ivory = material(0xe4d3ad, .43);
+  const vinyl = material(0x15181e, .34);
 
   function mesh(geometry, surface, x, y, z, parent = base) {
     const part = new T.Mesh(geometry, surface);
@@ -158,13 +161,13 @@ export function createGramophone(scene) {
   }
 
   const record = new T.Group();
-  record.name = 'Ivory record';
+  record.name = 'Black vinyl record';
   base.add(record);
   cylinder(5.79, .125, rubber, 0, -.134, 0, base, 144);
   cylinder(5.75, .061, brass, 0, -.085, 0, base, 144);
-  cylinder(recordRadius, .060, ivory, 0, -.041, 0, record, 144);
+  cylinder(recordRadius, .060, vinyl, 0, -.041, 0, record, 144);
   const face = mesh(new T.CircleGeometry(recordRadius, 144), new T.MeshStandardMaterial({
-    map: recordTexture(), roughness: .43, metalness: .035,
+    map: recordTexture(), roughness: .35, metalness: .035,
   }), 0, -.009, 0, record);
   face.rotation.x = -Math.PI / 2;
   cylinder(.084, .136, brass, 0, .064, 0);
@@ -177,32 +180,66 @@ export function createGramophone(scene) {
   cylinder(.72, .12, brass, pivotX, -.055, pivotZ);
   cylinder(.48, .19, goldShadow, pivotX, .082, pivotZ);
   cylinder(.36, .22, brass, pivotX, .245, pivotZ);
-  cylinder(.35, .06, brassLight, pivotX, .38, pivotZ);
+  const pivotCap = cylinder(.35, .06, brassLight, pivotX, .38, pivotZ);
+  const arm = new T.Group();
+  arm.name = 'Hinged tonearm';
+  arm.position.set(pivotX, .28, pivotZ);
+  base.add(arm);
   const path = new T.CatmullRomCurve3([
     new T.Vector3(7.13, .27, -3.46), new T.Vector3(pivotX, .30, pivotZ),
     new T.Vector3(5.86, .29, -.48), new T.Vector3(4.67, .23, 1.67),
     new T.Vector3(3.86, .17, 2.51), new T.Vector3(3.12, .13, 2.85),
   ]);
-  mesh(new T.TubeGeometry(path, 52, .066, 12), brassLight, 0, 0, 0);
+  const tube = mesh(new T.TubeGeometry(path, 52, .066, 12), brassLight, 0, 0, 0);
   const counterweight = cylinder(.235, .47, brass, 7.12, .271, -3.45);
   counterweight.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(.38, 0, -.92).normalize());
   const weightCap = cylinder(.225, .035, brassLight, 7.21, .271, -3.67);
   weightCap.quaternion.copy(counterweight.quaternion);
   const cartridge = mesh(new T.BoxGeometry(.60, .093, .29), ivory, 2.92, .117, 2.94);
   cartridge.rotation.y = .43;
-  mesh(new T.BoxGeometry(.38, .040, .245), darkWood, 2.84, .057, 2.976).rotation.y = .43;
-  cylinder(.025, .062, brassLight, 2.75, .032, 2.99, base, 12);
-  for (const z of [2.85, 3.025]) cylinder(.046, .014, goldShadow, 2.85, .169, z, base, 20);
+  const cartridgeBase = mesh(new T.BoxGeometry(.38, .040, .245), darkWood, 2.84, .057, 2.976);
+  cartridgeBase.rotation.y = .43;
+  const stylus = cylinder(.025, .062, brassLight, 2.75, .032, 2.99, base, 12);
+  const screws = [2.85, 3.025].map(z => cylinder(.046, .014, goldShadow, 2.85, .169, z, base, 20));
+  const movingParts = [tube, counterweight, weightCap, cartridge, cartridgeBase, stylus, ...screws];
+  for (const part of movingParts) arm.attach(part);
+  const tonearmTargets = [pivotCap, ...movingParts];
+  for (const part of tonearmTargets) part.userData.deckControl = 'tonearm';
+  const liftAxis = new T.Vector3(pivotZ - 2.94, 0, 2.92 - pivotX).normalize();
+  const raisedAngle = .12;
+  let armAngle = raisedAngle;
+  arm.setRotationFromAxisAngle(liftAxis, armAngle);
 
-  // The controls are physical details in the artwork, with a plain, unbranded face.
+  // The rotating cap and its pointer share an axis. The base stays fixed.
   cylinder(.48, .072, rubber, 6.55, -.112, 3.76);
-  const knob = mesh(new T.CylinderGeometry(.42, .46, .18, 48), [darkWood, walnut, rubber], 6.55, .012, 3.76);
+  const volumeControl = new T.Group();
+  volumeControl.position.set(6.55, .012, 3.76);
+  base.add(volumeControl);
+  const knob = mesh(new T.CylinderGeometry(.42, .46, .18, 48), [darkWood, walnut, rubber], 0, 0, 0, volumeControl);
+  knob.name = 'Volume knob';
+  knob.userData.deckControl = 'volume';
   const knobMap = woodMap.clone();
   knobMap.repeat.set(.26, .26);
   knobMap.offset.set(.37, .40);
   knob.material[1] = new T.MeshStandardMaterial({ map: knobMap, color: 0xc8a281, roughness: .58 });
-  mesh(new T.BoxGeometry(.17, .008, .021), brassLight, 6.71, .106, 3.70).rotation.y = .42;
+  mesh(new T.BoxGeometry(.17, .008, .024), brassLight, .23, .094, 0, volumeControl);
   cylinder(.034, .08, brassLight, 6.88, -.112, 2.96, base, 16);
 
-  return { spin(dt) { record.rotation.y = (record.rotation.y - dt * recordAngularSpeed) % TAU; } };
+  return {
+    deckControls: [knob, ...tonearmTargets],
+    setVolume(value) {
+      volumeControl.rotation.y = -(Math.PI * .75 + value * VOLUME_KNOB_SWEEP);
+    },
+    setRecordPhase(phase) {
+      record.rotation.y = -phase * TAU;
+    },
+    moveTonearm(dt, playing, reduceMotion) {
+      const target = playing ? 0 : raisedAngle;
+      if (armAngle === target) return;
+      armAngle = reduceMotion || Math.abs(target - armAngle) < .001
+        ? target
+        : T.MathUtils.lerp(armAngle, target, 1 - Math.exp(-dt * 28));
+      arm.setRotationFromAxisAngle(liftAxis, armAngle);
+    },
+  };
 }

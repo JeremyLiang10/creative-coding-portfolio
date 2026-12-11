@@ -5,7 +5,7 @@ import { bindInteraction } from './interaction.js';
 import { createStage } from './scene.js';
 import { Sequencer } from './sequencer.js';
 import { animateObject, createSoundObject, disposeObject, instruments, moveObject, originalArrangement } from './sound-objects.js';
-import { createRelationships, MAX_OBJECTS, snapToStep, TAU } from './spatial.js';
+import { clamp, createRelationships, MAX_OBJECTS, snapToStep, STEPS, TAU } from './spatial.js';
 import { createWaveInterference } from './wave-interference.js';
 import { bindUI } from './ui.js';
 import { clearSoundVisual, strikeObject } from './sound-visuals.js';
@@ -21,7 +21,7 @@ function start() {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const objects = [];
   const meshes = [];
-  const picker = createScenePicker(stage.camera, meshes);
+  const picker = createScenePicker(stage.camera, meshes, stage.deckControls);
   const clapDrum = { type: 'drum', instrument: instruments.drum, position: { x: 0, y: 2.65 },
     size: 1, rotation: .4, proximity: 0, motion: 0 };
   let serial = 0;
@@ -36,6 +36,8 @@ function start() {
   let looping = true;
   let ambientPaused = false;
   let playbackPosition = null;
+  let freeRecordPhase = 0;
+  let freeRecordAt = performance.now();
   let audible = false;
   let unlocking = false;
 
@@ -47,6 +49,13 @@ function start() {
   function select(object) {
     selected = object;
     ui.inspect(selected, tool);
+  }
+
+  function setVolume(value) {
+    const percent = Math.round(clamp(value, 0, 1) * 100);
+    audio.setVolume(percent / 100);
+    stage.setVolume(percent / 100);
+    ui.volume(percent);
   }
 
   function placement() {
@@ -81,12 +90,20 @@ function start() {
     ui.count(objects.length);
   }
 
+  function recordPosition(now) {
+    return clock.position ?? (freeRecordPhase + Math.max(0, now - freeRecordAt) / (1000 * clock.interval * STEPS)) % 1;
+  }
+
   function restart(checkpoint) {
+    const now = performance.now();
+    freeRecordPhase = recordPosition(now);
+    freeRecordAt = now;
     interference.clear();
     audio.silence();
     for (const object of objects) clearSoundVisual(object);
     const clockMode = mode === 'ambient' && !ambientPaused ? 'ambient' : looping ? 'sequencer' : null;
-    clock.setMode(audible ? clockMode : null, checkpoint);
+    clock.setMode(audible ? clockMode : null, clockMode === 'sequencer' && audible ? clock.entryAt(freeRecordPhase) : checkpoint);
+    if (clock.mode === 'sequencer') clock.update(objects, dragging);
     refresh();
   }
 
@@ -118,9 +135,17 @@ function start() {
     if (mode === 'ambient') ambientPaused = !playing;
     else looping = playing;
     const resumeFrom = playing ? playbackPosition : null;
-    playbackPosition = playing ? null : clock.checkpoint();
+    playbackPosition = !playing && mode === 'ambient' ? clock.checkpoint() : null;
     restart(resumeFrom);
     return playing ? 'Playback started · Relax your fingers' : 'Playback paused · Relax your fingers';
+  }
+
+  function transport() {
+    if (audible) togglePlayback();
+    else {
+      if (mode === 'performance') looping = true;
+      void enableSound();
+    }
   }
 
   function add(type) {
@@ -188,14 +213,8 @@ function start() {
       guidesVisible = visible;
       stage.setGuides(visible);
     },
-    tempo: bpm => clock.setTempo(bpm),
-    sequence() {
-      if (audible) togglePlayback();
-      else {
-        if (mode === 'performance') looping = true;
-        void enableSound();
-      }
-    },
+    volume: setVolume,
+    sequence: transport,
     audio() {
       playbackPosition = null;
       if (audible) {
@@ -279,6 +298,10 @@ function start() {
   };
   const interaction = bindInteraction(stage, {
     ...actions,
+    getVolume: () => audio.volume,
+    volume: setVolume,
+    transport,
+    playbackLabel: () => clock.mode ? 'Tonearm · Click to pause' : 'Tonearm · Click to play',
     useMouse: force => handInput.useMouse(force),
   }, picker);
   const handInput = bindHandControls(stage, {
@@ -286,6 +309,7 @@ function start() {
     mouseBusy: () => interaction.busy,
   }, picker);
 
+  setVolume(audio.volume);
   reset();
   let previous = performance.now();
   let nextAudioUpdate = 0;
@@ -307,7 +331,12 @@ function start() {
       timeline: mode === 'performance', sequencing: clock.mode === 'sequencer', interval: clock.interval, dragging,
     }));
     stage.highlightStep(placement()?.step ?? null);
-    stage.render(dt, phase, Boolean(clock.mode) && audio.running, reducedMotion.matches);
+    stage.render(dt, {
+      recordPhase: phase ?? recordPosition(now),
+      playing: Boolean(clock.mode) && audio.running,
+      sequencing: phase !== null,
+      reduceMotion: reducedMotion.matches,
+    });
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

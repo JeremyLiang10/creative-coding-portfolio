@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
-import { clamp, MAX_HEIGHT, MIN_HEIGHT, RADIUS } from './spatial.js';
+import { clamp, MAX_HEIGHT, MIN_HEIGHT, RADIUS, TAU, VOLUME_KNOB_SWEEP } from './spatial.js';
 import { moveObject } from './sound-objects.js';
 
 export function bindInteraction(stage, actions, picker) {
@@ -13,7 +13,7 @@ export function bindInteraction(stage, actions, picker) {
   let previous = null;
   let contact = null;
 
-  const { cast, pick } = picker;
+  const { cast, pick, pickDeckControl, volumeAngle } = picker;
 
   function resetSweep() {
     previous = null;
@@ -29,6 +29,7 @@ export function bindInteraction(stage, actions, picker) {
     actions.hover(null);
     resetSweep();
     canvas.style.cursor = '';
+    canvas.title = '';
   }
 
   canvas.addEventListener('contextmenu', event => event.preventDefault());
@@ -38,6 +39,19 @@ export function bindInteraction(stage, actions, picker) {
     const tool = actions.tool();
     const { clientX: x, clientY: y, pointerId: id, timeStamp: time } = event;
     const rect = canvas.getBoundingClientRect();
+    const control = event.button === 0 ? pickDeckControl(x, y, rect) : null;
+    if (control) {
+      if (control === 'volume') {
+        press = { id, kind: control, angle: volumeAngle(x, y, rect), volume: actions.getVolume() };
+      } else {
+        press = { id, kind: control, downX: x, downY: y, moved: false };
+      }
+      canvas.setPointerCapture(id);
+      canvas.style.cursor = control === 'volume' ? 'grabbing' : 'pointer';
+      actions.hover(null);
+      resetSweep();
+      return;
+    }
     const object = event.button === 0 ? pick(x, y, rect) : null;
     actions.hover(object);
     let kind = 'idle';
@@ -65,6 +79,16 @@ export function bindInteraction(stage, actions, picker) {
     if (press) {
       if (press.id !== event.pointerId) return;
       const rect = canvas.getBoundingClientRect();
+      if (press.kind === 'volume') {
+        const angle = volumeAngle(x, y, rect);
+        if (angle !== null && press.angle !== null) {
+          const turn = T.MathUtils.euclideanModulo(angle - press.angle + Math.PI, TAU) - Math.PI;
+          press.volume = clamp(press.volume + turn / VOLUME_KNOB_SWEEP, 0, 1);
+          actions.volume(press.volume);
+        }
+        press.angle = angle;
+        return;
+      }
       if (Math.hypot(x - press.downX, y - press.downY) > 5) press.moved = true;
       if (press.kind === 'drag' && press.moved) {
         const object = press.object;
@@ -94,6 +118,15 @@ export function bindInteraction(stage, actions, picker) {
 
     if (actions.useMouse?.(false) === false) return;
     const rect = canvas.getBoundingClientRect();
+    const control = pickDeckControl(x, y, rect);
+    if (control) {
+      actions.hover(null);
+      canvas.style.cursor = control === 'volume' ? 'grab' : 'pointer';
+      canvas.title = control === 'volume' ? 'Volume · Turn clockwise or scroll' : actions.playbackLabel();
+      resetSweep();
+      return;
+    }
+    canvas.title = '';
     const hovered = pick(x, y, rect);
     actions.hover(hovered);
     const tool = actions.tool();
@@ -127,6 +160,11 @@ export function bindInteraction(stage, actions, picker) {
 
   canvas.addEventListener('pointerup', event => {
     if (press?.id !== event.pointerId) return;
+    if (press.kind === 'tonearm' && !press.moved &&
+        Math.hypot(event.clientX - press.downX, event.clientY - press.downY) <= 5 &&
+        pickDeckControl(event.clientX, event.clientY, canvas.getBoundingClientRect()) === 'tonearm') {
+      actions.transport();
+    }
     if (press.kind === 'tap' && !press.moved) {
       const hit = pick(event.clientX, event.clientY, canvas.getBoundingClientRect());
       if (hit === press.object) actions.play(hit, .86, 'touch');
@@ -141,6 +179,7 @@ export function bindInteraction(stage, actions, picker) {
   canvas.addEventListener('lostpointercapture', endPress);
   canvas.addEventListener('pointerleave', () => {
     resetSweep();
+    canvas.title = '';
     actions.hover(null);
   });
   window.addEventListener('blur', () => {
@@ -150,7 +189,13 @@ export function bindInteraction(stage, actions, picker) {
   });
   canvas.addEventListener('wheel', event => {
     event.preventDefault();
+    if (press?.kind === 'volume') return;
     actions.useMouse?.(true);
+    const rect = canvas.getBoundingClientRect();
+    if (pickDeckControl(event.clientX, event.clientY, rect) === 'volume') {
+      actions.volume(actions.getVolume() - Math.sign(event.deltaY) * .01);
+      return;
+    }
     stage.zoom(event.deltaY);
     resetSweep();
   }, { passive: false });

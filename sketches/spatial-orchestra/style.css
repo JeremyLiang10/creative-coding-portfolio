@@ -35,13 +35,13 @@ button[aria-pressed="true"] { color: var(--accent); background: #24413f; border-
 .switch button:hover { border-color: var(--line); }
 #transport { display: flex; gap: 9px; align-items: center; right: 30px; top: 28px; }
 .view-controls { display: flex; gap: 4px; }
-#tempo-control {
+#volume-control {
   display: flex; gap: 8px; align-items: center; padding: 7px 10px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
 }
-#bpm { white-space: nowrap; min-width: 49px; color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+#volume-readout { white-space: nowrap; min-width: 11ch; color: var(--dim); font-size: 11px; font-variant-numeric: tabular-nums; }
 input { accent-color: var(--accent); margin: 0; cursor: pointer; }
-#tempo { width: 66px; }
+#volume { width: 66px; }
 #tools { left: 30px; top: 128px; display: flex; align-items: center; gap: 8px; }
 #inspector { top: 86px; right: 30px; width: 208px; padding: 13px; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
 h2 { font-size: 13px; margin: 0 0 6px; font-weight: 650; }
@@ -83,9 +83,9 @@ footer { bottom: 18px; left: 0; right: 0; display: grid; justify-items: center; 
 
 @media (max-width: 450px) {
   button { padding: 6px 8px; font-size: 11px; }
-  #tempo { width: 40px; }
-  #tempo-control { gap: 3px; padding-inline: 5px; }
-  #bpm { min-width: 43px; font-size: 10px; }
+  #volume { width: 40px; }
+  #volume-control { gap: 3px; padding-inline: 5px; }
+  #volume-readout { font-size: 10px; }
   #inspector { width: 164px; padding: 8px; top: 194px; }
   #palette button { padding-inline: 6px; gap: 6px; }
   #palette i { width: 9px; height: 9px; }

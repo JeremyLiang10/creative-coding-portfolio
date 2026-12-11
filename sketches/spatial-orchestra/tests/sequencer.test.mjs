@@ -17,8 +17,35 @@ test('resuming playback replays a scheduled step that was still pending when pau
   audio.time = 12;
   assert.equal(clock.update([], null), null);
   clock.setMode('sequencer', position);
-  assert.equal(clock.update([], null), 5 / 16);
+  const phase = clock.update([], null);
+  assert(Math.abs(phase - (5 - position.wait) / STEPS) < 1e-10);
+  assert.equal(clock.checkpoint().step, 5);
   assert(clock.next > 12);
+});
+
+test('starting a spinning record follows its current phase and plays the next visible step', () => {
+  const notes = [];
+  const audio = { time: 10, running: true, play(object, _strength, at) { notes.push({ object, at }); } };
+  const clock = new Sequencer(audio);
+  for (const progress of [3.5, 15.75, 7.93]) {
+    const position = progress / STEPS;
+    const step = Math.ceil(progress) % STEPS;
+    const angle = stepAngle(step);
+    const object = { type: 'keys', id: 1, position: { x: Math.cos(angle), z: Math.sin(angle) }, instrument: { steps: [] } };
+    clock.setMode('sequencer', clock.entryAt(position));
+    const firstBeat = clock.next;
+    assert(Math.abs(clock.position - position) < 1e-10);
+    clock.update([object], null);
+    if (notes.at(-1)?.object !== object) {
+      audio.time = firstBeat - .012;
+      clock.update([object], null);
+    }
+    assert.equal(notes.at(-1).object, object);
+    assert.equal(notes.at(-1).at, firstBeat);
+    audio.time = firstBeat;
+    const beat = clock.update([object], null);
+    assert(Math.abs(beat - step / STEPS) < 1e-10);
+  }
 });
 
 test('placement near any beat line aligns with the sequencer without changing radius', () => {

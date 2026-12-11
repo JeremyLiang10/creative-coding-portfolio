@@ -1,6 +1,8 @@
 import { orbitStep, STEPS } from './spatial.js';
 import { strikeObject } from './sound-visuals.js';
 
+const startLead = .055;
+
 // Shared sixteenth-note clock; the cue is scheduled on Web Audio time and
 // the visual playhead follows that same clock.
 export class Sequencer {
@@ -18,6 +20,18 @@ export class Sequencer {
 
   get interval() { return 60 / this.bpm / 4; }
 
+  get position() {
+    if (this.mode !== 'sequencer' || !this.audio.running) return null;
+    const fraction = (this.audio.time - this.next) / this.interval;
+    return (this.step + STEPS + fraction) % STEPS / STEPS;
+  }
+
+  entryAt(position) {
+    const progress = position * STEPS;
+    const step = Math.ceil(progress);
+    return { step: step % STEPS, wait: step - progress };
+  }
+
   checkpoint() {
     const now = this.audio.time;
     // A step scheduled just ahead of the clock has not been heard yet.
@@ -30,7 +44,7 @@ export class Sequencer {
 
   setMode(mode, checkpoint) {
     this.mode = mode;
-    this.next = this.audio.time + (checkpoint ? Math.max(.055, checkpoint.wait * this.interval) : .055);
+    this.next = this.audio.time + (checkpoint ? Math.max(.008, checkpoint.wait * this.interval) : startLead);
     this.step = checkpoint?.step ?? 0;
     this.tick = 0;
     this.last = -1;
@@ -80,9 +94,6 @@ export class Sequencer {
       const { object, strength, timing, tick } = this.cues.shift();
       strikeObject(object, strength, this.mode, timing, this.mode === 'sequencer' ? tick : null);
     }
-    if (this.mode !== 'sequencer') return null;
-    if (this.last < 0) return this.step / STEPS;
-    const fraction = (now - this.next) / this.interval;
-    return (this.step + STEPS + fraction) % STEPS / STEPS;
+    return this.position;
   }
 }

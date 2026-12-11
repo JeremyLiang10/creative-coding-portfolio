@@ -28,11 +28,17 @@ function pluckStart(buffer) {
 
 export class AudioEngine {
   context = null;
+  volume = 1;
   buses = new Map();
   samples = new Map();
 
   get running() { return this.context?.state === 'running'; }
   get time() { return this.context?.currentTime ?? 0; }
+
+  setVolume(value) {
+    this.volume = clamp(value, 0, 1);
+    this.volumeOutput?.gain.setTargetAtTime(this.volume, this.time, .025);
+  }
 
   async enable() {
     if (!this.context) {
@@ -42,7 +48,9 @@ export class AudioEngine {
       this.master.gain.value = .56;
       const compressor = context.createDynamicsCompressor();
       compressor.threshold.value = -15;
-      this.master.connect(compressor).connect(context.destination);
+      this.volumeOutput = context.createGain();
+      this.volumeOutput.gain.value = this.volume;
+      this.master.connect(compressor).connect(this.volumeOutput).connect(context.destination);
       this.noise = context.createBuffer(1, Math.floor(context.sampleRate * .3), context.sampleRate);
       const samples = this.noise.getChannelData(0);
       for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;

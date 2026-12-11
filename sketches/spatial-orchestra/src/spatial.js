@@ -1,6 +1,7 @@
 import * as T from '../vendor/three.module.min.js';
 
 export const TAU = Math.PI * 2;
+export const VOLUME_KNOB_SWEEP = TAU * .75;
 export const STEPS = 16;
 export const GUIDE_INNER_RADIUS = .75;
 export const RADIUS = 5.35;
