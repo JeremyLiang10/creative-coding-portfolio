@@ -73,7 +73,7 @@ footer { bottom: 18px; left: 0; right: 0; display: grid; justify-items: center; 
 [data-type="chord"] i { --tone: #c8a5ff; transform: rotate(45deg) scale(.83); }
 [data-type="bass"] i { --tone: #76e1c3; clip-path: polygon(50% 3%, 100% 96%, 0 96%); }
 [data-type="guitar"] i { --tone: #f8a58d; border-radius: 6px; transform: scaleX(.62) rotate(14deg); }
-[data-type="guzheng"] i { --tone: #e9cb88; border-radius: 3px; transform: scaleY(.55); }
+[data-type="guzheng"] i { --tone: #d0ed72; border-radius: 3px; transform: scaleY(.55); }
 #hint, #count { color: var(--dim); font-size: 11px; margin: 0; }
 #count { position: absolute; right: 30px; bottom: 0; }
 #error { position: fixed; top: 175px; left: 30px; right: 30px; color: #ffb99b; pointer-events: none; }

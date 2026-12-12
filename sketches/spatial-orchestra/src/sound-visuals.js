@@ -10,7 +10,7 @@ export const waveStyles = {
   bass: { color: 0x56efb4, width: .108, opacity: 1, trail: .57, rings: 3, radius: .50, travel: 1.45, floor: true },
   chord: { color: 0xd1a0ff, width: .054, opacity: .68, trail: .63, rings: 3, radius: .50, travel: .84, sides: 4, angle: Math.PI / 2 },
   guitar: { color: 0xff789b, width: .031, opacity: .94, trail: .47, rings: 2, wave: true },
-  guzheng: { color: 0xffe762, width: .022, opacity: 1, trail: .78, rings: 3, wave: true, plucked: true },
+  guzheng: { color: 0xd4fb68, width: .022, opacity: 1, trail: .78, rings: 3, wave: true, plucked: true },
 };
 
 function makeStroke(style, index) {

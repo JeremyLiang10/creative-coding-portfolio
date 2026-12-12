@@ -52,7 +52,7 @@ function circle(radius, height, transform = point => point) {
 
 export function createInstrumentModel(stage, type, color) {
   const mesh = new T.Mesh(shapes[type](), new T.MeshStandardMaterial({
-    color: type === 'guzheng' ? 0xa1643c : color.clone().multiplyScalar(.64),
+    color: type === 'guzheng' ? 0x809a38 : color.clone().multiplyScalar(.64),
     emissive: color, emissiveIntensity: .18, metalness: .26, roughness: .37,
     flatShading: type === 'chord',
   }));
@@ -114,11 +114,11 @@ export function createInstrumentModel(stage, type, color) {
     for (let index = 0; index < 11; index++) {
       const z = -.165 + index * .033;
       const bridge = .13 - index * .031;
-      const stringColor = index % 5 === 2 ? 0xa2e5b4 : 0xffe6b2;
+      const stringColor = index % 5 === 2 ? 0xbcf475 : 0xf0f5c6;
       addLine([[-.59, .103, z], [bridge, .159, z], [.65, .103, z]], stringColor, .85);
-      addLine([[bridge - .028, .093, z], [bridge, .159, z], [bridge + .028, .093, z]], 0xe2ac68, .89);
+      addLine([[bridge - .028, .093, z], [bridge, .159, z], [bridge + .028, .093, z]], 0xb3c575, .89);
     }
-    for (const x of [-.59, .65]) addLine([[x, .104, -.173], [x, .104, .173]], 0xffddb0, .89);
+    for (const x of [-.59, .65]) addLine([[x, .104, -.173], [x, .104, .173]], 0xe3f0ab, .89);
   }
 
   const edges = new T.LineSegments(new T.EdgesGeometry(mesh.geometry, 23), new T.LineBasicMaterial({
