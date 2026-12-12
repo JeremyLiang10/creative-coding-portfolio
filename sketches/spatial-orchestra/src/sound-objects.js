@@ -84,10 +84,12 @@ export function createSoundObject(stage, id, type, x, y, z) {
   animated.add(mesh, halo);
 
   const stem = laserGuide(guideColors[type], color);
-  group.add(stem);
+  const spot = stage.glow(stem.material.uniforms.coreTint.value, .30);
+  spot.material.toneMapped = false;
+  group.add(stem, spot);
   const visual = createSoundVisual(type, group);
   const object = {
-    id, type, instrument, color, group, animated, mesh, stem, halo, visual, edges, outline,
+    id, type, instrument, color, group, animated, mesh, stem, spot, halo, visual, edges, outline,
     position: group.position.set(x, y, z),
     size: 1, rotation: type === 'bass' ? .25 : .4,
     motion: 0, proximity: 0, focusLevel: 0, contactTime: 0,
@@ -108,7 +110,7 @@ const edgeHighlight = new T.Color(0x8dfff1);
 const edgeDefault = new T.Color(0xf1fbff);
 
 export function animateObject(object, dt, now, camera, selected, hovered, reduceMotion, held = false) {
-  const { animated, mesh, stem, halo, edges, outline, spring, springVelocity, size, position } = object;
+  const { animated, mesh, stem, spot, halo, edges, outline, spring, springVelocity, size, position } = object;
   // Substeps keep the damped spring stable when the frame rate drops.
   for (let remaining = dt; remaining > 0;) {
     const step = Math.min(remaining, 1 / 120);
@@ -142,7 +144,8 @@ export function animateObject(object, dt, now, camera, selected, hovered, reduce
   const length = Math.max(.14, position.y - guideHeight - .31 * size);
   stem.position.y = floor + length / 2;
   stem.scale.y = length;
-  stem.material.uniforms.intensity.value = .84 + .16 * level;
+  spot.position.y = floor;
+  spot.material.opacity = stem.material.uniforms.intensity.value = .84 + .16 * level;
 
 }
 
