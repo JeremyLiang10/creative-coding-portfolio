@@ -3,9 +3,20 @@ import test from 'node:test';
 import * as T from '../vendor/three.module.min.js';
 import { createGripDepth } from '../src/hand-depth.js';
 import { LOST_AFTER } from '../src/hand-gestures.js';
-import { bindHandInput } from '../src/hand-input.js';
+import { bindHandInput, screenPoint } from '../src/hand-input.js';
 import { createScenePicker } from '../src/scene-picker.js';
 import { MAX_HEIGHT, RADIUS } from '../src/spatial.js';
+
+test('mirrored aim matches the camera background when its width or height is cropped', () => {
+  const point = { x: .6, y: .55 };
+  const camera = 16 / 9;
+  const wide = screenPoint(point, { left: 10, top: 20, width: 1600, height: 600 }, camera);
+  assert.equal(Math.round(wide.x), 970);
+  assert.equal(Math.round(wide.y), 365);
+  const tall = screenPoint(point, { left: 10, top: 20, width: 600, height: 900 }, camera);
+  assert.equal(Math.round(tall.x), 470);
+  assert.equal(Math.round(tall.y), 515);
+});
 
 test('pinch depth ignores jitter and one faulty palm measurement', () => {
   const depth = createGripDepth(.15);

@@ -8,9 +8,10 @@ export function createStage(stage) {
     RMAX = 5.25,
     RINGS = 8;
   const scene = new T.Scene();
-  scene.background = new T.Color(0x080e14);
+  const spaceBackground = new T.Color(0x080e14);
+  scene.background = spaceBackground;
   scene.fog = new T.FogExp2(0x080e14, 0.024);
-  const renderer = new T.WebGLRenderer({ antialias: true });
+  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
   renderer.setSize(innerWidth, innerHeight);
   renderer.outputColorSpace = T.SRGBColorSpace;
@@ -153,18 +154,17 @@ export function createStage(stage) {
   }
   const sg = new T.BufferGeometry();
   sg.setAttribute('position', new T.Float32BufferAttribute(stars, 3));
-  scene.add(
-    new T.Points(
-      sg,
-      new T.PointsMaterial({
-        color: 0x92aeba,
-        size: 0.035,
-        transparent: true,
-        opacity: 0.5,
-        depthWrite: false,
-      }),
-    ),
+  const starField = new T.Points(
+    sg,
+    new T.PointsMaterial({
+      color: 0x92aeba,
+      size: 0.035,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+    }),
   );
+  scene.add(starField);
   const clapGeometry = new T.RingGeometry(.967, 1, 90).rotateX(-Math.PI / 2);
   const clapRings = [0xffdd99, 0xff985f].map(color => {
     const ring = new T.Mesh(clapGeometry, new T.MeshBasicMaterial({
@@ -179,7 +179,21 @@ export function createStage(stage) {
   let clapStrength = 0;
 
   let view = 'orbit';
+  let cameraBackground = false;
   let viewLocked = false;
+  function frameView() {
+    const framing = {
+      orbit: cameraBackground
+        ? { elevation: .40, azimuth: .25, distance: 25, center: [.38, 1.65, 0] }
+        : { elevation: .61, azimuth: .38, distance: 22.5, center: [.38, -1.10, 0] },
+      top: { elevation: 1.565, azimuth: 0, distance: 21.8, center: [.38, -1.10, 0] },
+      first: { elevation: .30, azimuth: -.11, distance: 17.9, center: [.27, cameraBackground ? 2.7 : 1.05, -.1] },
+    }[view];
+    targetEl = framing.elevation;
+    targetAz = framing.azimuth;
+    targetDist = framing.distance;
+    targetCenter.set(...framing.center);
+  }
   function resize() {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -202,16 +216,16 @@ export function createStage(stage) {
     },
     toggleView(next) {
       view = view === next ? 'orbit' : next;
-      const framing = {
-        orbit: { elevation: .61, azimuth: .38, distance: 22.5, center: [.38, -1.10, 0] },
-        top: { elevation: 1.565, azimuth: 0, distance: 21.8, center: [.38, -1.10, 0] },
-        first: { elevation: .30, azimuth: -.11, distance: 17.9, center: [.27, 1.05, -.1] },
-      }[view];
-      targetEl = framing.elevation;
-      targetAz = framing.azimuth;
-      targetDist = framing.distance;
-      targetCenter.set(...framing.center);
+      frameView();
       return view;
+    },
+    setCameraBackground(visible) {
+      if (cameraBackground === visible) return;
+      cameraBackground = visible;
+      scene.background = visible ? null : spaceBackground;
+      renderer.setClearAlpha(visible ? 0 : 1);
+      starField.visible = !visible;
+      frameView();
     },
     lockView(locked) { viewLocked = locked; },
     clap(strength) {

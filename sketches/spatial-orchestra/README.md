@@ -33,7 +33,7 @@ Guitar plays recorded steel-string notes. Fast plucks use the stronger recording
 
 ## Camera hand control
 
-Place the front-facing camera near the top center of the display and click **Hand tracking**. The application uses the camera frame locally. The mirrored **Camera preview** opens automatically and shows the detected hand count and a colored point for each hand. The dashed frame marks the hand’s usable range. Keep both hands fully visible and separated to check for **2 hands** before pinching. Click the preview heading to fold it while keeping tracking on.
+Place the front-facing camera near the top center of the display and click **Hand tracking**. The mirrored camera fills the background, with the 3D record player in front. Camera frames stay in the browser. Keep both hands visible and separated to check for **2 hands** before pinching. Click **Hand tracking** again to close the camera and return to the dark scene.
 
 - Tap **First person** for a lower tabletop view with two tracked wireframe hands. Tap the same button again to return to the orbit view.
 - Point with an open index finger. The mirrored light dot follows it. The closest instrument under the ray gets a mint outline, including an instrument at the back of the scene when its edge is visible. Right-drag or use **Top view** to reveal an instrument hidden behind another.

@@ -10,6 +10,7 @@
   <script type="module" src="./src/main.js"></script>
 </head>
 <body>
+  <div id="camera-background" hidden aria-hidden="true"></div>
   <main id="stage" aria-label="Interactive three-dimensional instrument space"></main>
   <canvas id="hand-wireframe" aria-hidden="true" hidden></canvas>
   <div id="hand-cursor" aria-hidden="true" hidden></div>
@@ -50,18 +51,16 @@
 
   <div id="hand-panel">
     <p id="hand-status" role="status" hidden></p>
-    <details id="hand-preview" hidden>
-      <summary>Camera preview <span id="hand-count"></span></summary>
-      <div id="hand-feed">
-        <div id="hand-range" aria-hidden="true"></div>
-        <div class="hand-preview-dot" aria-hidden="true" hidden></div>
-        <div class="hand-preview-dot" aria-hidden="true" hidden></div>
-      </div>
-    </details>
+    <p id="hand-count" hidden></p>
   </div>
 
   <aside id="inspector" aria-labelledby="selection" hidden>
     <h2 id="selection"></h2>
+    <div id="object-controls" role="group" aria-label="Selected instrument adjustments">
+      <label>Height <input id="height" type="range" step=".01"></label>
+      <label>Size <input id="size" type="range" min=".65" max="1.8" step=".01"></label>
+      <label>Rotation <input id="rotation" type="range" min="-3.14" max="3.14" step=".01"></label>
+    </div>
     <p id="instrument-description"></p>
     <div class="readouts"><span id="pitch"></span><span id="step"></span></div>
     <button id="preview-note" type="button">Hear this sound</button>
@@ -70,12 +69,6 @@
       <p id="pair-timing">Move a different instrument close to this one.</p>
       <p id="pair-effect" hidden></p>
     </div>
-    <details class="sound-controls">
-      <summary>Sound controls</summary>
-      <label>Height <input id="height" type="range" step=".01"></label>
-      <label>Size <input id="size" type="range" min=".65" max="1.8" step=".01"></label>
-      <label>Rotation <input id="rotation" type="range" min="-3.14" max="3.14" step=".01"></label>
-    </details>
     <button id="remove">Remove object</button>
   </aside>
 

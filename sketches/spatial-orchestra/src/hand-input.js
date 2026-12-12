@@ -7,8 +7,6 @@ import { createEditGesture } from './edit-gesture.js';
 import { clamp, MAX_HEIGHT, MIN_HEIGHT, RADIUS, TAU } from './spatial.js';
 import { moveObject } from './sound-objects.js';
 
-// The central camera area covers the canvas, allowing the elbow to stay close to the body.
-export const cameraFrame = { insetX: .12, insetY: .10 };
 const cursorInset = 2;
 const previewGrace = 115;
 const aimGrace = 180;
@@ -22,13 +20,15 @@ const aimOffsets = [
   [12, 0], [-12, 0], [0, 12], [0, -12], [8, 8], [-8, 8], [8, -8], [-8, -8],
 ];
 
-function screenPoint(point, rect) {
-  const { insetX, insetY } = cameraFrame;
-  const x = clamp((point.x - insetX) / (1 - 2 * insetX), 0, 1);
-  const y = clamp((point.y - insetY) / (1 - 2 * insetY), 0, 1);
+export function screenPoint(point, rect, aspect) {
+  // Landmarks are already mirrored. Match the centered video crop from object-fit: cover.
+  const videoHeight = Math.max(rect.height, rect.width / aspect);
+  const videoWidth = videoHeight * aspect;
+  const x = rect.width / 2 + (point.x - .5) * videoWidth;
+  const y = rect.height / 2 + (point.y - .5) * videoHeight;
   return {
-    x: rect.left + clamp(x * rect.width, cursorInset, rect.width - cursorInset),
-    y: rect.top + clamp(y * rect.height, cursorInset, rect.height - cursorInset),
+    x: rect.left + clamp(x, cursorInset, rect.width - cursorInset),
+    y: rect.top + clamp(y, cursorInset, rect.height - cursorInset),
   };
 }
 
@@ -114,12 +114,12 @@ export function bindHandInput(stage, actions, picker, feedback) {
   function resolveAim(hand, rect, tool, now, aspect) {
     const startedPinch = hand.pinching && !hand.wasPinching;
     if (grip?.id === hand.id && hand.pinching) {
-      return { hand, aimPoint: hand.tip, position: screenPoint(hand.tip, rect), target: grip.object, startedPinch };
+      return { hand, aimPoint: hand.tip, position: screenPoint(hand.tip, rect, aspect), target: grip.object, startedPinch };
     }
     let { previous, closing } = aims.get(hand.id) ?? {};
     const palmTravel = aim => Math.hypot((hand.palm.x - aim.palm.x) * aspect, hand.palm.y - aim.palm.y);
     const usable = aim => aim && actions.hasObject(aim.object) && pointOverCanvas(aim.position.x, aim.position.y);
-    const pointer = screenPoint(hand.tip, rect);
+    const pointer = screenPoint(hand.tip, rect, aspect);
     const onCanvas = pointOverCanvas(pointer.x, pointer.y);
     if (!usable(previous) || now - previous.at > aimGrace || palmTravel(previous) > .045) previous = null;
     if (tool !== 'pluck' && onCanvas && !closing && previous && (hand.startedClosing || startedPinch)) {
@@ -189,7 +189,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
       return { x: position.x + grip.shiftX, y: position.y + grip.shiftY };
     }
     const { center, separation, angle } = handPair(primary, other, aspect);
-    const midpoint = screenPoint(center, rect);
+    const midpoint = screenPoint(center, rect, aspect);
     if (scaleStart?.id !== other.id) {
       scaleStart = { id: other.id, separation: Math.max(minSeparation, separation), size: grip.object.size,
         angle: separation >= minSeparation ? angle : null, shiftX: grip.position.x - midpoint.x, shiftY: grip.position.y - midpoint.y };
@@ -204,8 +204,8 @@ export function bindHandInput(stage, actions, picker, feedback) {
     return { x: midpoint.x + scaleStart.shiftX, y: midpoint.y + scaleStart.shiftY };
   }
 
-  function moveView(pair, rect) {
-    const position = screenPoint(pair.center, rect);
+  function moveView(pair, rect, aspect) {
+    const position = screenPoint(pair.center, rect, aspect);
     const separation = Math.max(minSeparation, pair.separation);
     if (viewGrip.interrupted) {
       viewGrip.position = position;
@@ -242,22 +242,22 @@ export function bindHandInput(stage, actions, picker, feedback) {
     if (resolved.length !== 2 || resolved.some(entry => !emptyPinches.has(entry.hand.id))) return;
     const pair = handPair(resolved[0].hand, resolved[1].hand, aspect);
     if (pair.separation < minSeparation) return;
-    viewGrip = { ids: resolved.map(entry => entry.hand.id), position: screenPoint(pair.center, rect), separation: pair.separation };
+    viewGrip = { ids: resolved.map(entry => entry.hand.id), position: screenPoint(pair.center, rect, aspect), separation: pair.separation };
     emptyPinches.clear();
   }
 
   function showWireframes(hands, resolved, rect, aspect, phase) {
     if (!feedback.showHands?.()) return;
     const mapped = hands.map(track => {
-      const position = resolved.find(aim => aim.hand === track)?.position ?? screenPoint(track.tip, rect);
+      const position = resolved.find(aim => aim.hand === track)?.position ?? screenPoint(track.tip, rect, aspect);
       return { track, position: { x: position.x - rect.left, y: position.y - rect.top }, primary: track.id === primaryId, phase };
     });
     wireframeFrame = { hands: mapped, rect, aspect };
   }
 
-  function pluck(stroke, rect, now) {
-    const from = screenPoint(stroke.from, rect);
-    const to = screenPoint(stroke.to, rect);
+  function pluck(stroke, rect, now, aspect) {
+    const from = screenPoint(stroke.from, rect, aspect);
+    const to = screenPoint(stroke.to, rect, aspect);
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const length = Math.hypot(dx, dy);
@@ -361,7 +361,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
         aims.clear();
         emptyPinches.clear();
         actions.hover(null);
-        feedback.cursor(screenPoint(hand.tip, rect), 'transport', hand.tip, hand.id);
+        feedback.cursor(screenPoint(hand.tip, rect, aspect), 'transport', hand.tip, hand.id);
         showWireframes(hands, [], rect, aspect, 'transport');
         feedback.state(holdingPose.message);
         return;
@@ -386,7 +386,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
       if (viewGrip) {
         const pair = handPair(fresh[0], fresh[1], aspect);
         actions.hover(null);
-        feedback.cursor(moveView(pair, rect), 'orbit', pair.center);
+        feedback.cursor(moveView(pair, rect, aspect), 'orbit', pair.center);
         showWireframes(hands, resolved, rect, aspect, 'orbit');
         feedback.state('View · Move both hands to orbit · Spread to zoom');
         return;
@@ -411,7 +411,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
         }
         actions.changed();
       }
-      if (tool === 'pluck' && primary.swipe) pluck(primary.swipe, rect, now);
+      if (tool === 'pluck' && primary.swipe) pluck(primary.swipe, rect, now, aspect);
       actions.hover(target);
       const phase = grip ? 'held' : target ? 'aim' : 'point';
       feedback.cursor(position, phase, aimPoint, primary.id);

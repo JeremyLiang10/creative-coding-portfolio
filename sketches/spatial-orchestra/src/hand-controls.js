@@ -1,17 +1,13 @@
 import { HandCamera } from './hand-camera.js';
-import { bindHandInput, cameraFrame } from './hand-input.js';
+import { bindHandInput } from './hand-input.js';
 import { createHandWireframe } from './hand-wireframe.js';
 
 export function bindHandControls(stage, actions, picker) {
   const button = document.getElementById('hands');
   const status = document.getElementById('hand-status');
   const cursor = document.getElementById('hand-cursor');
-  const preview = document.getElementById('hand-preview');
-  const feed = document.getElementById('hand-feed');
-  const markers = [...feed.querySelectorAll('.hand-preview-dot')];
+  const background = document.getElementById('camera-background');
   const count = document.getElementById('hand-count');
-  const range = document.getElementById('hand-range');
-  range.style.inset = `${cameraFrame.insetY * 100}% ${cameraFrame.insetX * 100}%`;
   const camera = new HandCamera();
   const wireframe = createHandWireframe(document.getElementById('hand-wireframe'));
 
@@ -19,21 +15,9 @@ export function bindHandControls(stage, actions, picker) {
     if (status.textContent !== message) status.textContent = message;
   }
 
-  function placeMarker(marker, point, phase) {
-    marker.style.left = `${point.x * 100}%`;
-    marker.style.top = `${point.y * 100}%`;
-    marker.dataset.phase = phase;
-  }
-
   function showDetections(tracks) {
     const label = `${tracks.length} ${tracks.length === 1 ? 'hand' : 'hands'}`;
     if (count.textContent !== label) count.textContent = label;
-    markers.forEach((marker, i) => {
-      const track = tracks[i];
-      marker.hidden = !track;
-      marker.dataset.track = track?.id ?? '';
-      if (track) placeMarker(marker, track.tip, track.pinching ? 'held' : 'point');
-    });
   }
 
   const control = bindHandInput(stage, actions, picker, {
@@ -41,10 +25,8 @@ export function bindHandControls(stage, actions, picker) {
     detections: showDetections,
     hands: wireframe.draw,
     showHands: () => wireframe.enabled,
-    cursor(position, phase, trackedPoint, trackId) {
+    cursor(position, phase) {
       cursor.hidden = !position;
-      const marker = trackedPoint && markers.find(marker => marker.dataset.track === String(trackId));
-      if (marker) placeMarker(marker, trackedPoint, phase);
       if (!position) return;
       cursor.style.transform = `translate(${position.x}px, ${position.y}px) translate(-50%, -50%)`;
       cursor.dataset.phase = phase;
@@ -55,11 +37,11 @@ export function bindHandControls(stage, actions, picker) {
     camera.stop();
     control.reset();
     button.setAttribute('aria-pressed', 'false');
-    preview.open = false;
-    preview.hidden = true;
-    preview.querySelector('video')?.remove();
+    stage.setCameraBackground(false);
+    background.hidden = true;
+    background.replaceChildren();
+    count.hidden = true;
     count.textContent = '';
-    for (const marker of markers) marker.hidden = true;
     status.hidden = true;
   }
 
@@ -91,18 +73,20 @@ export function bindHandControls(stage, actions, picker) {
           setState('Show an open hand to the camera.');
         }
         const video = camera.video;
-        control.read(results, now, video.videoWidth / video.videoHeight);
+        if (video.videoWidth > 0 && video.videoHeight > 0) {
+          control.read(results, now, video.videoWidth / video.videoHeight);
+        }
       }, failed, cause => {
         console.warn('Hand interaction failed:', cause);
         setState('A gesture could not finish · Hand tracking is still on.');
       });
       if (!camera.active) return;
       button.setAttribute('aria-pressed', 'true');
-      const video = camera.video;
-      video.setAttribute('aria-label', 'Mirrored camera preview');
-      feed.prepend(video);
-      preview.hidden = false;
-      preview.open = true;
+      background.replaceChildren(camera.video);
+      background.hidden = false;
+      stage.setCameraBackground(true);
+      count.hidden = false;
+      if (!count.textContent) showDetections([]);
       if (!receivedFrame) setState('Loading hand tracking…');
     } catch (cause) {
       failed(cause);
