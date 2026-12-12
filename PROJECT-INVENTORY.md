@@ -5,7 +5,6 @@ Source collection: https://editor.p5js.org/Jeremylym/collections/b3MRGTDb6
 | Display title | Original title | p5.js | Source |
 |---|---|---|---|
 | Self Portrait | self portrait | 2.3.2 | [Editor](https://editor.p5js.org/Jeremylym/sketches/tQujCTqIr) |
-| Generative Portrait | Self portrait | 2.3.2 | [Editor](https://editor.p5js.org/Jeremylym/sketches/I4KBEj1a1) |
 | Particle Network | Jeremy work3 | 2.3.2 | [Editor](https://editor.p5js.org/Jeremylym/sketches/xSAf7nBqZ) |
 | Particle Brush | Jeremy assignment3 | 2.3.2 | [Editor](https://editor.p5js.org/Jeremylym/sketches/q9yrpQBSG) |
 | DADA Collage | Assignment4 | 2.3.4 | [Editor](https://editor.p5js.org/Jeremylym/sketches/U3Hd-DtXm) |
@@ -38,7 +37,7 @@ The classroom page uses a bounded viewport layout and ResizeObserver to fit the 
 - Fog Glass v0.7.4: stable status rows and button widths; browser layout regression passed across five iframe sizes and six UI states per size.
 
 ## Portrait framing adjustment
-Self Portrait retains its original 500×500 canvas. Generative Portrait uses an 800×600 canvas so its fixed-coordinate eyes remain balanced. Both canvases are centered and scaled proportionally within the available viewport using sketch-local CSS. Classroom originals are unchanged. Portrait in Motion was removed from the portfolio at the owner’s request.
+Self Portrait retains its original 500×500 canvas, centered and scaled proportionally within the available viewport using sketch-local CSS. Classroom originals are unchanged. Portrait in Motion was removed from the portfolio at the owner’s request.
 - Fog Glass portfolio presentation: removed the introductory instruction line and added a fullscreen toggle around the existing sketch, with an exit button and Escape support. Classroom interaction code is unchanged.
 
 - Fog Glass v0.7.5: compact in-canvas controls; pointer exclusion for toolbar clicks; tracking preview moved above controls.
