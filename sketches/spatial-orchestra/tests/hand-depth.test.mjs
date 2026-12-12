@@ -50,7 +50,7 @@ function landmarks(span, ratio, fingerX = .5) {
   return points;
 }
 
-function handScene(t, pickTarget) {
+function handScene(t, pickTarget, pickTonearm) {
   const camera = new T.PerspectiveCamera(43, 1);
   const object = { position: new T.Vector3(0, 2, 0), instrument: { name: 'Sphere' }, size: 1, rotation: 0 };
   camera.position.set(0, 9, 17);
@@ -60,12 +60,13 @@ function handScene(t, pickTarget) {
   globalThis.document = { elementFromPoint: () => canvas };
   t.after(() => { delete globalThis.document; });
   let locked = false;
-  const orbits = [], zooms = [], toggles = [], claps = [], edits = [], placed = [];
+  const orbits = [], zooms = [], toggles = [], claps = [], edits = [], placed = [], tonearm = [];
   let selected = null;
   let objectPresent = true;
   const stage = { camera, canvas, lockView: value => { locked = value; },
     orbit: (x, y) => orbits.push({ x, y }), zoom: delta => zooms.push(delta) };
   const picker = { ...createScenePicker(camera, []), pick: x => pickTarget ? pickTarget(x, object) : object };
+  if (pickTonearm) picker.pickDeckControl = (x, y) => pickTonearm(x, y) ? 'tonearm' : null;
   const actions = {
     mouseBusy: () => false, tool: () => 'arrange', select(value) { selected = value; }, drag() {}, changed() {}, hover() {},
     hasObject: () => objectPresent,
@@ -73,6 +74,7 @@ function handScene(t, pickTarget) {
     selection: () => selected,
     edit(kind, target) { edits.push({ kind, target }); return 'Edited'; },
     togglePlayback() { toggles.push(true); return 'Playback toggled'; },
+    setTonearm(playing) { tonearm.push(playing); return playing ? 'Tonearm down' : 'Tonearm up'; },
     clap: strength => claps.push(strength),
     play: () => assert.fail('Arrange should not trigger a note'),
   };
@@ -93,7 +95,7 @@ function handScene(t, pickTarget) {
     for (const point of points) point.y -= lift;
     sendFrame([points], interval);
   }
-  return { object, control, send, sendFrame, orbits, zooms, toggles, claps, edits, placed,
+  return { object, control, send, sendFrame, orbits, zooms, toggles, claps, edits, placed, tonearm,
     removeObject: () => { objectPresent = false; },
     get cursor() { return cursor; }, get detections() { return detections; }, get locked() { return locked; }, get now() { return now; } };
 }
@@ -400,6 +402,43 @@ test('a pinch with the other hand blocks the playback gesture', t => {
   const scene = handScene(t, () => null);
   for (let i = 0; i < 25; i++) scene.sendFrame([vSign(), handAt(.75, true)]);
   assert.equal(scene.toggles.length, 0);
+});
+
+test('aiming at the tonearm and lifting or lowering a confirmed pinch changes playback once', t => {
+  const scene = handScene(t, () => null, (x, y) => Math.abs(x - 400) < 12 && Math.abs(y - 400) < 16);
+  const send = (pinching, lift = 0) => scene.send(.16, pinching, .5, pinching ? .2 : .8, { lift });
+  send(false);
+  assert.equal(scene.cursor.phase, 'transport');
+  send(true);
+  send(true);
+  assert.deepEqual(scene.tonearm, []);
+  assert.equal(scene.control.held, null);
+  for (let i = 0; i < 5; i++) send(true, .1);
+  for (let i = 0; i < 5; i++) send(true, -.1);
+  assert.deepEqual(scene.tonearm, [false], 'reversing during a single grip must not toggle playback');
+  for (let i = 0; i < 8; i++) send(false);
+  send(true);
+  send(true);
+  for (let i = 0; i < 5; i++) send(true, -.1);
+  assert.deepEqual(scene.tonearm, [false, true]);
+  assert.deepEqual(scene.toggles, []);
+});
+
+test('the tonearm ignores sideways motion, missed aim, and an interrupted grip', t => {
+  const scene = handScene(t, () => null, (x, y) => Math.abs(x - 400) < 12 && Math.abs(y - 400) < 16);
+  scene.sendFrame([handAt(.65, false)]);
+  scene.sendFrame([handAt(.65, true)]);
+  scene.sendFrame([handAt(.65, true)]);
+  for (let i = 0; i < 5; i++) scene.sendFrame([handAt(.65, true, .1)]);
+  assert.deepEqual(scene.tonearm, []);
+  for (let i = 0; i < 8; i++) scene.sendFrame([handAt(.5, false)]);
+  scene.sendFrame([handAt(.5, true)]);
+  scene.sendFrame([handAt(.5, true)]);
+  for (let i = 0; i < 5; i++) scene.sendFrame([handAt(.59, true)]);
+  assert.deepEqual(scene.tonearm, []);
+  for (let i = 0; i < 8; i++) scene.sendFrame([]);
+  for (let i = 0; i < 5; i++) scene.sendFrame([handAt(.59, true, .1)]);
+  assert.deepEqual(scene.tonearm, []);
 });
 
 test('quickly bringing two palms together adds exactly one clap beat', t => {

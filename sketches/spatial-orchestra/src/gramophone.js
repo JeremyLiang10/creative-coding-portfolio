@@ -177,7 +177,7 @@ export function createGramophone(scene) {
   const pivotX = 6.62;
   const pivotZ = -2.25;
   cylinder(.76, .055, rubber, pivotX, -.122, pivotZ);
-  cylinder(.72, .12, brass, pivotX, -.055, pivotZ);
+  const pivotBase = cylinder(.72, .12, brass, pivotX, -.055, pivotZ);
   cylinder(.48, .19, goldShadow, pivotX, .082, pivotZ);
   cylinder(.36, .22, brass, pivotX, .245, pivotZ);
   const pivotCap = cylinder(.35, .06, brassLight, pivotX, .38, pivotZ);
@@ -203,7 +203,7 @@ export function createGramophone(scene) {
   const screws = [2.85, 3.025].map(z => cylinder(.046, .014, goldShadow, 2.85, .169, z, base, 20));
   const movingParts = [tube, counterweight, weightCap, cartridge, cartridgeBase, stylus, ...screws];
   for (const part of movingParts) arm.attach(part);
-  const tonearmTargets = [pivotCap, ...movingParts];
+  const tonearmTargets = [pivotBase, pivotCap, ...movingParts];
   for (const part of tonearmTargets) part.userData.deckControl = 'tonearm';
   const liftAxis = new T.Vector3(pivotZ - 2.94, 0, 2.92 - pivotX).normalize();
   const raisedAngle = .12;

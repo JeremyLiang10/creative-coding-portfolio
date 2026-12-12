@@ -129,14 +129,22 @@ function start() {
     refresh();
   }
 
-  function togglePlayback() {
+  function setPlayback(playing) {
     if (!audible) return 'Click Enable sound before using the playback gesture.';
+    if (playing !== (mode === 'ambient' ? !ambientPaused : looping)) {
+      if (mode === 'ambient') ambientPaused = !playing;
+      else looping = playing;
+      const resumeFrom = playing ? playbackPosition : null;
+      playbackPosition = !playing && mode === 'ambient' ? clock.checkpoint() : null;
+      restart(resumeFrom);
+    }
+    return null;
+  }
+
+  function togglePlayback() {
     const playing = mode === 'ambient' ? ambientPaused : !looping;
-    if (mode === 'ambient') ambientPaused = !playing;
-    else looping = playing;
-    const resumeFrom = playing ? playbackPosition : null;
-    playbackPosition = !playing && mode === 'ambient' ? clock.checkpoint() : null;
-    restart(resumeFrom);
+    const message = setPlayback(playing);
+    if (message) return message;
     return playing ? 'Playback started · Relax your fingers' : 'Playback paused · Relax your fingers';
   }
 
@@ -270,6 +278,9 @@ function start() {
       return `${name} removed · Relax your fingers`;
     },
     togglePlayback,
+    setTonearm(playing) {
+      return setPlayback(playing) ?? (playing ? 'Tonearm down · Playing' : 'Tonearm up · Paused');
+    },
     clap(strength) {
       stage.clap(strength);
       if (audible) audio.play(clapDrum, strength, audio.time, 'clap');

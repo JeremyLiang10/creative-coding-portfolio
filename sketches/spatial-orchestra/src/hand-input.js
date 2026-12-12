@@ -64,6 +64,8 @@ export function bindHandInput(stage, actions, picker, feedback) {
   let grip = null;
   let scaleStart = null;
   let viewGrip = null;
+  let tonearmAim = null;
+  let tonearmHold = null;
   let wireframeFrame = null;
   let clapFeedbackUntil = -Infinity;
 
@@ -83,6 +85,8 @@ export function bindHandInput(stage, actions, picker, feedback) {
     clapFeedbackUntil = -Infinity;
     release();
     if (active) actions.hover(null);
+    tonearmAim = null;
+    tonearmHold = null;
     active = false;
     primaryId = null;
     aims.clear();
@@ -108,6 +112,69 @@ export function bindHandInput(stage, actions, picker, feedback) {
       const target = picker.pick(x + dx, y + dy, rect);
       if (target) return target;
     }
+    return null;
+  }
+
+  function pointsAtTonearm({ x, y }, rect) {
+    if (!pointOverCanvas(x, y)) return false;
+    const control = picker.pickDeckControl(x, y, rect);
+    if (control) return control === 'tonearm';
+    if (picker.pick(x, y, rect)) return false;
+    // A small tolerance helps with the narrow arm after the finger cursor eases out of a pinch.
+    return aimOffsets.some(([dx, dy]) => pointOverCanvas(x + dx, y + dy) &&
+      picker.pickDeckControl(x + dx, y + dy, rect) === 'tonearm');
+  }
+
+  function updateTonearm(hands, fresh, rect, now, aspect) {
+    if (grip || viewGrip) {
+      tonearmAim = null;
+      tonearmHold = null;
+      return null;
+    }
+    if (tonearmHold) {
+      const hold = tonearmHold;
+      const hand = hands.find(track => track.id === hold.id);
+      if (!hand?.pinching || now - hold.lastAt > LOST_AFTER) {
+        tonearmHold = null;
+        return null;
+      }
+      const position = screenPoint(hand.tip, rect, aspect);
+      if (hand.seenAt === now) {
+        hold.lastAt = now;
+        const dy = hand.palm.y - hold.palm.y;
+        const dx = (hand.palm.x - hold.palm.x) * aspect;
+        if (!hold.message && !hand.pendingPinch && Math.abs(dy) >= hold.distance && Math.abs(dy) > Math.abs(dx)) {
+          hold.message = actions.setTonearm(dy > 0);
+        }
+      }
+      return { hand, position, message: hold.message ?? 'Tonearm held · Move up to pause or down to play' };
+    }
+
+    const aim = tonearmAim;
+    const aimedHand = fresh.find(hand => hand.id === aim?.id);
+    if (aim && aimedHand && now - aim.at <= aimGrace &&
+        !aimedHand.wasPinching && aimedHand.pinching &&
+        !hands.some(hand => hand !== aimedHand && hand.pinching) &&
+        Math.hypot((aimedHand.palm.x - aim.palm.x) * aspect, aimedHand.palm.y - aim.palm.y) <= .05) {
+      gestures.anchorPinch(aimedHand, aim.tip);
+      tonearmAim = null;
+      tonearmHold = { id: aimedHand.id, palm: aimedHand.palm, lastAt: now,
+        distance: Math.max(.02, (aimedHand.palmSpan ?? .08) * .35), message: null };
+      return { hand: aimedHand, position: aim.position, message: 'Tonearm held · Move up to pause or down to play' };
+    }
+
+    if (hands.some(hand => hand.pinching || hand.playbackPose || hand.editPose)) {
+      tonearmAim = null;
+      return null;
+    }
+    for (const hand of fresh) {
+      if (hand.pendingPinch) continue;
+      const position = screenPoint(hand.tip, rect, aspect);
+      if (!pointsAtTonearm(position, rect)) continue;
+      tonearmAim = { id: hand.id, tip: hand.tip, palm: hand.palm, position, at: now };
+      return { hand, position, message: 'Tonearm · Pinch, then move up or down' };
+    }
+    if (aim && (!aimedHand || now - aim.at > aimGrace || aimedHand.pinchRatio >= AIM_LOCK_RATIO)) tonearmAim = null;
     return null;
   }
 
@@ -283,7 +350,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
       lastHandled = -Infinity;
     },
     useMouse(force) {
-      if ((grip || viewGrip) && !force) return false;
+      if ((grip || viewGrip || tonearmHold) && !force) return false;
       mouseUntil = performance.now() + 700;
       if (active) feedback.state('Mouse active · Move your hand to resume.');
       clear();
@@ -319,7 +386,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
       if (now <= lastHandled) return;
       lastHandled = now;
       const tool = actions.tool();
-      if (tool === 'arrange' && !grip && !viewGrip) {
+      if (tool === 'arrange' && !grip && !viewGrip && !tonearmHold) {
         const beat = clap.update(fresh, now, aspect);
         if (beat) {
           actions.clap?.(beat);
@@ -349,6 +416,21 @@ export function bindHandInput(stage, actions, picker, feedback) {
         const owner = hands.find(hand => hand.id === grip.id);
         if (owner?.pinching && owner.seenAt !== now) return;
         if (!owner?.pinching) release(owner?.seenAt === now);
+      }
+      const tonearm = updateTonearm(hands, fresh, rect, now, aspect);
+      if (tonearm) {
+        const { hand, position, message } = tonearm;
+        playback.interrupt();
+        edit.interrupt();
+        aims.clear();
+        emptyPinches.clear();
+        active = true;
+        primaryId = hand.id;
+        actions.hover(null);
+        feedback.cursor(position, 'transport', hand.tip, hand.id);
+        showWireframes(hands, [], rect, aspect, 'transport');
+        feedback.state(message);
+        return;
       }
       const busyGesture = Boolean(grip || viewGrip || hands.some(hand => hand.pinching));
       const changingObjects = edit.update(fresh, busyGesture || tool !== 'arrange' || hands.some(hand => hand.playbackPose), actions.selection?.(), now);
@@ -421,7 +503,7 @@ export function bindHandInput(stage, actions, picker, feedback) {
         feedback.state(scaleStart ? 'Two-hand hold · Spread to resize · Twist to turn' : `Holding ${target.instrument.name} · ${depthHint}`);
       } else {
         feedback.state(now < clapFeedbackUntil ? 'Clap · Beat added' : target ? `Aiming at ${target.instrument.name}` : tool === 'arrange' ?
-          (fresh.length === 2 ? 'Clap for a beat · Pinch over empty space to orbit.' : 'Point at an instrument.') : 'Point at an instrument.');
+          (fresh.length === 2 ? 'Clap for a beat · Pinch over empty space to orbit.' : 'Point at an instrument or the tonearm.') : 'Point at an instrument or the tonearm.');
       }
     },
   };
