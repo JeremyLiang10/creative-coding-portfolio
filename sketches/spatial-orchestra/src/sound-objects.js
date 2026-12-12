@@ -22,21 +22,14 @@ const guideColors = {
   guzheng: 0xa5cc38,
 };
 const guideHeight = .034;
-const ringRadius = .35;
-const ringFeather = .085;
 
-function laserGuide(color, surfaceColor, ring = false) {
-  const geometry = ring
-    ? new T.RingGeometry(ringRadius - ringFeather, ringRadius + ringFeather, 64).rotateX(-Math.PI / 2)
-    : new T.CylinderGeometry(.068, .068, 1, 16, 1, true);
+function laserGuide(color, surfaceColor) {
+  const geometry = new T.CylinderGeometry(.068, .068, 1, 16, 1, true);
   const material = new T.ShaderMaterial({
-    defines: ring ? { GROUND_RING: 1 } : {},
     uniforms: {
       tint: { value: new T.Color(color) },
       coreTint: { value: new T.Color(color).lerp(surfaceColor, .4) },
       intensity: { value: .84 },
-      ringRadius: { value: ringRadius },
-      ringFeather: { value: ringFeather },
     },
     transparent: true,
     depthWrite: false,
@@ -55,19 +48,14 @@ function laserGuide(color, surfaceColor, ring = false) {
     `,
     fragmentShader: `
       uniform vec3 tint, coreTint;
-      uniform float intensity, ringRadius, ringFeather;
+      uniform float intensity;
       varying vec3 localPoint, viewPoint, viewNormal;
       varying vec3 beamAxis;
       void main() {
-        #ifdef GROUND_RING
-          float across = abs(length(localPoint.xz) - ringRadius) / ringFeather;
-          float along = 1.0;
-        #else
-          vec3 crossView = -viewPoint + beamAxis * dot(viewPoint, beamAxis);
-          float facing = clamp(dot(normalize(viewNormal), crossView) / max(length(crossView), 0.001), 0.0, 1.0);
-          float across = sqrt(max(0.0, 1.0 - facing * facing));
-          float along = mix(1.0, 0.58, smoothstep(0.08, 0.5, localPoint.y));
-        #endif
+        vec3 crossView = -viewPoint + beamAxis * dot(viewPoint, beamAxis);
+        float facing = clamp(dot(normalize(viewNormal), crossView) / max(length(crossView), 0.001), 0.0, 1.0);
+        float across = sqrt(max(0.0, 1.0 - facing * facing));
+        float along = mix(1.0, 0.58, smoothstep(0.08, 0.5, localPoint.y));
         float core = exp(-17.0 * across * across);
         float feather = 1.0 - smoothstep(0.0, 1.0, across);
         float alpha = intensity * along * (0.62 * core + 0.22 * feather);
@@ -95,12 +83,11 @@ export function createSoundObject(stage, id, type, x, y, z) {
   const halo = stage.glow(color, 2);
   animated.add(mesh, halo);
 
-  const ring = laserGuide(guideColors[type], color, true);
   const stem = laserGuide(guideColors[type], color);
-  group.add(ring, stem);
+  group.add(stem);
   const visual = createSoundVisual(type, group);
   const object = {
-    id, type, instrument, color, group, animated, mesh, ring, stem, halo, visual, edges, outline,
+    id, type, instrument, color, group, animated, mesh, stem, halo, visual, edges, outline,
     position: group.position.set(x, y, z),
     size: 1, rotation: type === 'bass' ? .25 : .4,
     motion: 0, proximity: 0, focusLevel: 0, contactTime: 0,
@@ -121,7 +108,7 @@ const edgeHighlight = new T.Color(0x8dfff1);
 const edgeDefault = new T.Color(0xf1fbff);
 
 export function animateObject(object, dt, now, camera, selected, hovered, reduceMotion, held = false) {
-  const { animated, mesh, ring, stem, halo, edges, outline, spring, springVelocity, size, position } = object;
+  const { animated, mesh, stem, halo, edges, outline, spring, springVelocity, size, position } = object;
   // Substeps keep the damped spring stable when the frame rate drops.
   for (let remaining = dt; remaining > 0;) {
     const step = Math.min(remaining, 1 / 120);
@@ -152,12 +139,10 @@ export function animateObject(object, dt, now, camera, selected, hovered, reduce
   mesh.material.emissiveIntensity = .18 + energy * 1.9;
   halo.material.opacity = .19 + energy * .56;
   const floor = guideHeight - position.y;
-  ring.position.y = floor;
-  ring.scale.setScalar(size);
   const length = Math.max(.14, position.y - guideHeight - .31 * size);
   stem.position.y = floor + length / 2;
   stem.scale.y = length;
-  ring.material.uniforms.intensity.value = stem.material.uniforms.intensity.value = .84 + .16 * level;
+  stem.material.uniforms.intensity.value = .84 + .16 * level;
 
 }
 
