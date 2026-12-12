@@ -1,4 +1,4 @@
-import { AudioEngine } from './audio-engine.js';
+import { AudioEngine, isSampleInstrument } from './audio-engine.js';
 import { bindHandControls } from './hand-controls.js';
 import { createScenePicker } from './scene-picker.js';
 import { bindInteraction } from './interaction.js';
@@ -40,6 +40,8 @@ function start() {
   let freeRecordAt = performance.now();
   let audible = false;
   let unlocking = false;
+  let playbackRevision = 0;
+  let previewRequest = 0;
 
   function refresh() {
     ui.state(mode, tool, looping, audible);
@@ -47,6 +49,10 @@ function start() {
   }
 
   function select(object) {
+    if (selected !== object) {
+      previewRequest++;
+      ui.previewLoading(false);
+    }
     selected = object;
     ui.inspect(selected, tool);
   }
@@ -95,6 +101,7 @@ function start() {
   }
 
   function restart(checkpoint) {
+    playbackRevision++;
     const now = performance.now();
     freeRecordPhase = recordPosition(now);
     freeRecordAt = now;
@@ -202,12 +209,21 @@ function start() {
     async preview() {
       const object = selected;
       if (!object || mode !== 'performance') return;
+      const request = ++previewRequest;
       if (looping && audible) togglePlayback();
       if (!audible) {
         looping = false;
         await enableSound();
       }
-      if (!audible || mode !== 'performance' || selected !== object) return;
+      if (!audible || mode !== 'performance' || request !== previewRequest) return;
+      if (isSampleInstrument(object.type)) {
+        const revision = playbackRevision;
+        ui.previewLoading(true);
+        const ready = await audio.loadSampleBank(object.type);
+        if (request !== previewRequest) return;
+        ui.previewLoading(false);
+        if (!ready || revision !== playbackRevision) return;
+      }
       const timing = audio.play(object, .86, audio.time, 'preview');
       if (timing) strikeObject(object, .86, 'preview', timing);
     },
@@ -248,11 +264,16 @@ function start() {
     if (unlocking) return;
     unlocking = true;
     try {
-      const missingBanks = await audio.enable();
-      error.textContent = missingBanks.length ? `${missingBanks.join(' and ')} samples could not load. Toggle sound to retry.` : '';
-      error.hidden = missingBanks.length === 0;
+      await audio.enable();
+      error.hidden = true;
+      error.textContent = '';
       audible = true;
       restart();
+      void audio.loadSamples().then(missingBanks => {
+        if (!audible || !missingBanks.length) return;
+        error.textContent = `${missingBanks.join(' and ')} samples could not load. Toggle sound to retry.`;
+        error.hidden = false;
+      });
     } catch (cause) {
       console.warn(cause);
       error.textContent = 'Sound could not start. Click Enable sound to try again.';

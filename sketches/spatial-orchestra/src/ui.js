@@ -60,6 +60,10 @@ export function bindUI(actions) {
   });
 
   return {
+    previewLoading(loading) {
+      controls.preview.disabled = loading;
+      setText(controls.preview, loading ? 'Loading samples…' : 'Hear this sound');
+    },
     volume(value) {
       controls.volume.value = value;
       const percent = `${value}%`;

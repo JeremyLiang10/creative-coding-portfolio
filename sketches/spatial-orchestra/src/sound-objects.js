@@ -22,7 +22,7 @@ const guideColors = {
   guzheng: 0xa5cc38,
 };
 const guideHeight = .034;
-const ringRadius = .50;
+const ringRadius = .35;
 const ringFeather = .085;
 
 function laserGuide(color, surfaceColor, ring = false) {

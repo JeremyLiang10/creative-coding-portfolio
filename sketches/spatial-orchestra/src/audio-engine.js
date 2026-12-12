@@ -31,6 +31,7 @@ export class AudioEngine {
   volume = 1;
   buses = new Map();
   samples = new Map();
+  sampleLoads = new Map();
 
   get running() { return this.context?.state === 'running'; }
   get time() { return this.context?.currentTime ?? 0; }
@@ -57,26 +58,37 @@ export class AudioEngine {
     }
     await this.context.resume();
     if (!this.running) throw new Error('Audio context did not resume');
-    const missing = await Promise.all(Object.entries(sampleBanks).map(async ([type, bank]) => {
-      if (this.samples.has(type)) return null;
-      try {
-        const entries = await Promise.all(Object.entries(bank.cents).flatMap(([articulation, corrections]) =>
-          bank.notes.map(async (midi, i) => {
-            const name = `${articulation}-${midi}`;
-            const url = new URL(`../assets/${type}/${name}.wav`, import.meta.url);
-            const response = await fetch(url);
-            if (!response.ok) throw new Error(`Could not load ${type}/${name}`);
-            const buffer = await this.context.decodeAudioData(await response.arrayBuffer());
-            return [name, { buffer, offset: pluckStart(buffer), cents: corrections[i] }];
-          }),
-        ));
-        this.samples.set(type, Object.fromEntries(entries));
-        return null;
-      } catch (cause) {
-        console.warn(cause);
-        return bank.label;
+  }
+
+  loadSampleBank(type) {
+    if (!isSampleInstrument(type) || this.samples.has(type)) return Promise.resolve(true);
+    if (this.sampleLoads.has(type)) return this.sampleLoads.get(type);
+    const bank = sampleBanks[type];
+    const load = Promise.allSettled(Object.entries(bank.cents).flatMap(([articulation, corrections]) =>
+      bank.notes.map(async (midi, i) => {
+        const name = `${articulation}-${midi}`;
+        const url = new URL(`../assets/${type}/${name}.wav`, import.meta.url);
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Could not load ${type}/${name}`);
+        const buffer = await this.context.decodeAudioData(await response.arrayBuffer());
+        return [name, { buffer, offset: pluckStart(buffer), cents: corrections[i] }];
+      }),
+    )).then(results => {
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) {
+        console.warn(failure.reason);
+        return false;
       }
-    }));
+      this.samples.set(type, Object.fromEntries(results.map(result => result.value)));
+      return true;
+    }).finally(() => this.sampleLoads.delete(type));
+    this.sampleLoads.set(type, load);
+    return load;
+  }
+
+  async loadSamples() {
+    const missing = await Promise.all(Object.entries(sampleBanks).map(async ([type, bank]) =>
+      await this.loadSampleBank(type) ? null : bank.label));
     return missing.filter(Boolean);
   }
 
